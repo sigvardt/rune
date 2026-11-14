@@ -166,8 +166,11 @@ impl LayerHostCore {
         let px_h = ((viewport.1.max(1.0) * scale).round() as u32).clamp(1, max_dim);
         // Rune's default blend; `configure_runtime` follows a runtime that asked for linear.
         let srgb_blend = true;
-        let (config, _) = crate::window::surface_config(&surface, &gpu.adapter, (px_w, px_h), srgb_blend, false)
+        let (mut config, alpha_mode) = crate::window::surface_config(&surface, &gpu.adapter, (px_w, px_h), srgb_blend, false)
             .ok_or_else(|| "embedded native surface has no supported wgpu surface configuration".to_owned())?;
+        // A transparent embedded surface blends with the native view behind it. The mode falls
+        // back to the default when no translucent mode is supported.
+        if let Some(alpha_mode) = alpha_mode { config.alpha_mode = alpha_mode; }
         crate::window::configure(&surface, &gpu, &config)?;
         let mut renderer = Renderer::try_new(&gpu.device, crate::window::blend_target(config.format, srgb_blend))?;
         renderer.attach_gpu(&gpu);
