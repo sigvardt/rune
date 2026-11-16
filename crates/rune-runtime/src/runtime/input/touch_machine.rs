@@ -30,6 +30,20 @@ use two_finger::{step_post_pinch_move, step_two_finger_cancel, step_two_finger_e
 #[doc(hidden)] pub const MIN_SPAN: f32 = 16.0;
 /// Angular turn (degrees) before two-finger rotation emits `Began` (subtracted on activation).
 #[doc(hidden)] pub const ROTATE_SLOP_DEG: f32 = 8.0;
+/// A finger held this long (seconds) before lifting throws nothing.
+pub(super) const FLING_HOLD: f64 = 0.1;
+/// The share of the newest move in the speed a lifted finger throws with; the move before it
+/// has the rest. UIKit's pan, and so its scroll view, takes its release speed this way: measured
+/// in the iOS Simulator against `UIPanGestureRecognizer::velocity` on the same drags, from 235
+/// to 2835 points a second, it came within 7 every time, where the newest move alone ran up
+/// to 369 under it on a finger slowing as it lifts. The lift's own event is left out, as UIKit
+/// leaves it out.
+pub(super) const FLING_NEWEST: f32 = 0.2;
+/// The shortest move (seconds) that counts as a move of its own in the release speed: a touch
+/// screen's events closer together than this (a lift-off jitter half a millisecond after the
+/// last move) join the next one, so one jittered sample never throws at its own speed.
+pub(super) const FLING_MIN_SEGMENT: f64 = 0.004;
+
 /// Minimum finger release velocity (pt/s) required to launch momentum coasting on touch lift,
 /// matching iOS `UIScrollView`'s ~250 pt/s deliberate-fling floor so slow positioning drags stop
 /// cleanly where the finger lifts.
@@ -228,6 +242,7 @@ impl Mode {
 /// A single tracked finger and its pan-velocity history.
 #[derive(Clone, Debug, PartialEq)]
 #[doc(hidden)] pub struct Finger {
+    pub uikit: bool,
     #[doc(hidden)] pub id: u64,
     #[doc(hidden)] pub origin: (f32, f32),
     /// Event timestamp when the finger went down (`StartSingle`).
@@ -238,6 +253,10 @@ impl Mode {
     #[doc(hidden)] pub at: f64,
     /// Rolling window of `(time, travel)` along the pan's axis (vertical until a pan picks horizontal).
     #[doc(hidden)] pub vel: crate::runtime::scroll_trackpad::VelocityTrack,
+    pub velocity: f32,
+    pub segment: Option<f32>,
+    pub seg_from: (f64, f32),
+    pub slop: f32,
     #[doc(hidden)] pub mode: Mode,
     /// Additional active finger IDs currently down alongside this primary finger.
     #[doc(hidden)] pub extra: ExtraContacts,
@@ -437,6 +456,7 @@ impl TouchState {
         (TouchState::Idle, TouchInput::StartSingle { id, pos, time, mode }) => {
             let vel = crate::runtime::scroll_trackpad::VelocityTrack::new(time, 0.0);
             *state = TouchState::Single(Finger {
+                uikit: false,
                 id,
                 origin: pos,
                 origin_time: time,
@@ -444,6 +464,7 @@ impl TouchState {
                 at: time,
                 vel,
                 mode,
+                velocity: 0.0, segment: None, seg_from: (time, 0.0), slop: 0.0,
                 extra: ExtraContacts::default(),
             });
             Effects::none()
@@ -582,6 +603,7 @@ fn step_single_move(
     slop: Option<SlopResolution>,
 ) -> Effects<TouchEffect> {
     let (prev_pos, prev_at, was_horizontal) = (f.pos, f.at, f.mode.horizontal());
+    let was_panning = matches!(f.mode, Mode::Pan { .. });
     f.pos = pos;
     let (dx, dy) = (pos.0 - f.origin.0, pos.1 - f.origin.1);
     let past_slop = dx.hypot(dy) > TOUCH_SLOP;
@@ -682,18 +704,30 @@ fn step_single_move(
         f.mode = Mode::SelectDrag;
         effects.push(TouchEffect::BeginHoldSelectionDrag);
     }
-    // Keep cumulative travel from `f.origin` without subtracting `TOUCH_SLOP` so direct finger
-    // panning preserves exact 1:1 offset and rubber-band alignment (`offset == origin - dy`).
+    // UIKit starts travel where the pan crossed the threshold, including a caught fling.
+    if f.uikit && !was_panning && let Mode::Pan { horizontal, .. } = f.mode {
+        f.slop = (if horizontal { dx } else { dy }) * TOUCH_SLOP / dx.hypot(dy);
+    }
     let horizontal = f.mode.horizontal();
     let along = if horizontal { dx } else { dy };
     let prev_along = if horizontal { prev_pos.0 - f.origin.0 } else { prev_pos.1 - f.origin.1 };
     if horizontal != was_horizontal {
         f.vel = crate::runtime::scroll_trackpad::VelocityTrack::new(prev_at, prev_along);
+        f.segment = None;
+        f.seg_from = (prev_at, prev_along);
     }
     f.vel.record(time, along - prev_along, along);
+    let (from_t, from_along) = f.seg_from;
+    if time - from_t >= FLING_MIN_SEGMENT {
+        let segment = (along - from_along) / (time - from_t) as f32;
+        f.velocity = f.segment.map_or(segment, |before| FLING_NEWEST * segment + (1.0 - FLING_NEWEST) * before);
+        f.segment = Some(segment);
+        f.seg_from = (time, along);
+    }
+
     if time >= f.at { f.at = time; }
     match f.mode {
-        Mode::Pan { scroll, .. } => effects.push(TouchEffect::PanMove { scroll, along }),
+        Mode::Pan { scroll, .. } => effects.push(TouchEffect::PanMove { scroll, along: along - f.slop }),
         Mode::Drag => effects.push(TouchEffect::PointerMove(pos)),
         Mode::Edge { node, edge } => effects.push(edge_drag(node, edge, crate::Phase::Move, f.origin, pos, false)),
         Mode::SelectDrag => effects.push(TouchEffect::MoveHoldSelectionDrag(pos)),
@@ -743,13 +777,19 @@ fn step_single_end(
 ) -> Effects<TouchEffect> {
     let mut effects = Effects::none();
     effects.push(TouchEffect::CancelHold);
+    if f.uikit && let Mode::Pan { scroll, horizontal, .. } = f.mode && !cancelled && pos != f.pos {
+        let along = if horizontal { pos.0 - f.origin.0 } else { pos.1 - f.origin.1 };
+        let last = if horizontal { f.pos.0 - f.origin.0 } else { f.pos.1 - f.origin.1 };
+        if along != last { effects.push(TouchEffect::PanMove { scroll, along: along - f.slop }); }
+    }
+    let flick = if !f.uikit { f.vel.release_velocity(time) } else if time - f.at < FLING_HOLD { f.velocity } else { 0.0 };
     let velocity = match f.mode {
         Mode::Pan { origin: PanOrigin::Caught(boost), .. } if !cancelled => {
-            let release = clamp_touch_fling_velocity(f.vel.release_velocity(time));
+            let release = clamp_touch_fling_velocity(flick);
             apply_fling_boost(release, boost, time)
         }
         Mode::Pan { origin: PanOrigin::Pressed, .. } if !cancelled => {
-            clamp_touch_fling_velocity(f.vel.release_velocity(time))
+            clamp_touch_fling_velocity(flick)
         }
         _ => 0.0,
     };

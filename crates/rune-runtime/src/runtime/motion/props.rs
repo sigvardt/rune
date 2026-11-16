@@ -79,6 +79,7 @@ use super::*;
         112 => "rotate-x",
         113 => "shape-mix",
         114 => "press-scale-y",
+        115 => "squash",
         _ => "custom",
     }
 }
@@ -354,3 +355,5 @@ fn group_focus_path(n: &Node) -> Option<&str> {
         end = start - 1;
     }
 }
+
+#[doc(hidden)] pub const P_SQUASH: Prop<f32> = Prop::custom(115, PropClass::Other);

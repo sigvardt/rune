@@ -179,7 +179,7 @@ impl timer_wake::FrameState {
         match bound.property {
             Property::Opacity | Property::Blur | Property::Scale | Property::WidthFrac | Property::HeightFrac
             | Property::Rotation | Property::RotateY | Property::RotateX | Property::IconProgress
-            | Property::ConicAngle | Property::DashPhase => {
+            | Property::Squash | Property::ConicAngle | Property::DashPhase => {
                 let (p, dec, leave): (Prop<f32>, fn(u128) -> f32, fn(Option<f32>, f32) -> bool) = match bound.property {
                     Property::Opacity => (prop::OPACITY, f32_unit, f32_lower),
                     Property::Blur => (prop::BLUR, f32_nonneg, f32_lower),
@@ -190,6 +190,7 @@ impl timer_wake::FrameState {
                     Property::RotateY => (P_ROTATE_Y, f32_finite, no_leave),
                     Property::RotateX => (P_ROTATE_X, f32_finite, no_leave),
                     Property::IconProgress => (P_ICON_PROGRESS, f32_unit, f32_lower),
+                    Property::Squash => (P_SQUASH, f32_finite, no_leave),
                     Property::ConicAngle => (P_CONIC_ANGLE, f32_finite, no_leave),
                     _ => (P_DASH_PHASE, f32_finite, no_leave),
                 };

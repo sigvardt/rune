@@ -359,6 +359,9 @@ runtime_core_fields! {
     /// Seconds until the next frame while only [`Cycle`](crate::el::Cycle)s move on screen
     /// (the shell sleeps until then instead of drawing every display frame).
     pub ambient: Option<f32>,
+    /// Every successful poll replaces the last poll’s pending delayed wakes.
+    pub replace_poll_wakes: bool,
+    pub uikit_touch: bool,
     pub instances: Vec<Instance>,
     /// Per instance, the `El::mark` of its nearest marked node (0 for none). Filled only while
     /// `track_marks` is set (a compositor is attached).

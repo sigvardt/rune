@@ -164,8 +164,20 @@ impl RuntimeCore {
             edges.always_bounce(horizontal) && edges.overscroll(horizontal).allows_rubber_band()
         };
         if kind == PointerKind::Touch {
-            let at = self.chain_start(x, y);
-            return self.scroll_in_chain(at, horizontal, can_drag);
+            if !self.uikit_touch { return self.scroll_in_chain(self.chain_start(x, y), horizontal, can_drag); }
+            let top = self.chain_start(x, y)?;
+            let inside = |child, ancestor| std::iter::successors(Some(child), |&i| self.tree.node(i).parent())
+                .any(|i| i == ancestor);
+            if horizontal {
+                for i in (top + 1..self.tree.nodes.len()).rev() {
+                    if self.is_scroll_viewport(i, true) && self.node_contains(i, x, y)
+                        && inside(i, top) && self.allowed(i) && !self.subtree_exiting(i)
+                        && self.scroll.scrolls.get(&self.tree.node(i).id).is_some_and(|st| can_drag(i, st))
+                    { return Some(self.tree.node(i).id); }
+                }
+            }
+            return self.scroll_in_chain(Some(top), horizontal, can_drag)
+                .filter(|id| self.tree.node_index.get(id).is_none_or(|&i| top <= i || inside(top, i)));
         }
         // Mouse and pen walk strict `parent()` links from the non-wheel-bypassed hit node so
         // sibling `wheel_passes_below()` overlays and `wheel_scrolls()` proxies never pan an

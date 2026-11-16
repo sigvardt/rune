@@ -465,6 +465,13 @@ impl RuntimeCore {
         self.select_step(phase::Event::Clear);
     }
 
+    /// A finger that pans the page, or drags over text with nothing to scroll, drops the
+    /// selection its press began: on touch a drag scrolls, as in UIKit's text and Chromium's. Kept, the selection went on
+    /// following the content scrolling under the finger and marked a page of text.
+    #[doc(hidden)] pub fn drop_press_selection(&mut self) {
+        if self.edit.selectable.phase.dragging() { self.clear_text_selection(); }
+    }
+
     /// Steps the selection's phase and carries out what it asks for.
     #[doc(hidden)] pub fn select_step(&mut self, event: phase::Event<'_>) {
         // Plain tap / click release with no active selection, edge scroll, pending virtual caret

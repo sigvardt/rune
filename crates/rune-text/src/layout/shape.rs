@@ -409,6 +409,7 @@ impl TextSystem {
             std::mem::replace(&mut *self.engine_scratch, secret)
         });
         let (has_indented_blocks, fit, pretty) = Self::layout_mode_flags(spec, max_width, align);
+        self.engine_scratch.analyzer.core_text_breaks = self.core_text_breaks;
         let (shape_key, key) = if cache {
             self.compute_layout_keys(spec, scale, max_width, align, has_indented_blocks, fit, pretty)
         } else {

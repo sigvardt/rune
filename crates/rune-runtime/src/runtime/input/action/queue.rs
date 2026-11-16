@@ -68,6 +68,7 @@ impl RuntimeCore {
             Action::PointerMove(p, _)
             | Action::PointerLockMotion(p, _)
             | Action::AtBottom(p, _)
+            | Action::ScrollRest(p, _)
             | Action::FarFromBottom(p, _)
             | Action::NearTop(p, _)
             | Action::VisibleRows(p, _)
@@ -181,6 +182,7 @@ impl Action {
             | Action::FullyVisibleRows(..)
             | Action::VisibleRowsDetail(..)
             | Action::AtBottom(..)
+            | Action::ScrollRest(..)
             | Action::ScrollSnap(..)
             | Action::GrowthSettled(..)
             | Action::AnimComplete { .. }
@@ -634,6 +636,7 @@ impl IntoIterator for ActionQueue {
         Action::Dismiss(_) | Action::ScrimWheelDismiss(_) => "a modal's dismiss",
         Action::SecondaryRepost { .. } => "a modal's secondary repost",
         Action::AtBottom(..) => "on_at_bottom",
+        Action::ScrollRest(..) => "on_scroll_rest",
         Action::ScrollSnap(..) => "on_scroll_snap",
         Action::GrowthSettled(..) => "on_growth_settled",
         Action::FarFromBottom(..) => "on_far_from_bottom",
@@ -713,6 +716,7 @@ impl IntoIterator for ActionQueue {
 #[doc(hidden)] pub fn stall_path(action: &Action) -> Option<&str> {
     match action {
         Action::AtBottom(path, _)
+        | Action::ScrollRest(path, _)
         | Action::FarFromBottom(path, _)
         | Action::NearTop(path, _)
         | Action::VisibleRows(path, _)

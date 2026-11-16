@@ -437,6 +437,7 @@ pub enum Property {
     IconProgress,
     WidthFrac,
     HeightFrac,
+    Squash,
     Width,
     Height,
 }

@@ -629,10 +629,11 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
         } else {
             premul(c, o * blink_alpha, srgb)
         };
+        let sized = self.tree.node(i).input.as_ref().is_some_and(|inp| inp.caret_size.is_some());
         let emitted_start = self.instances.len();
         let push = |instances: &mut Vec<Instance>, rect: [f32; 4]| {
             if Self::caret_rect_in_clip(rect, clip) {
-                let radius = helpers::caret_radius_px(rect, tk, s, style);
+                let radius = if sized { rect[2] * 0.5 } else { helpers::caret_radius_px(rect, tk, s, style) };
                 instances.push(rect_inst(rect, cc, radius, clip, fade));
             }
         };

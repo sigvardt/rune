@@ -189,6 +189,10 @@ pub(crate) use rune_devtools::rewind;
 #[cfg(feature = "full-runtime")]
 pub mod runtime;
 #[cfg(feature = "full-runtime")]
+pub mod wheel;
+#[cfg(feature = "full-runtime")]
+pub use wheel::{Wheel, WheelLook};
+#[cfg(feature = "full-runtime")]
 pub mod share;
 #[cfg(feature = "full-runtime")]
 #[cfg(not(feature = "spellcheck"))]

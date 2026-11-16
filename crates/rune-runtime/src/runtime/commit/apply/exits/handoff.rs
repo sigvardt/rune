@@ -218,6 +218,7 @@ fn carry_declarative_live(
                     crate::live::Property::RotateX => scene.snap(old.id, P_ROTATE_X, nodes[i].vis.rotate_x),
                     crate::live::Property::Blur => scene.snap(old.id, prop::BLUR, nodes[i].vis.blur),
                     crate::live::Property::Trim => { scene.store_mut().remove(old.id, P_TRIM); }
+                    crate::live::Property::Squash => { scene.store_mut().remove(old.id, P_SQUASH); }
                     crate::live::Property::MotionBlur => { scene.store_mut().remove(old.id, P_MOTION_BLUR); }
                     crate::live::Property::MotionBlurAffine => { scene.store_mut().remove(old.id, P_MOTION_BLUR_AFFINE); }
                     crate::live::Property::IconProgress => { scene.store_mut().remove(old.id, P_ICON_PROGRESS); }

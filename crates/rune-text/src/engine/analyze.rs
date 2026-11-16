@@ -149,6 +149,7 @@ impl AnalysisScanHint {
 
 /// Reusable single-pass text analyzer.
 pub struct Analyzer {
+    pub(crate) core_text_breaks: bool,
     bidi: BidiResolver,
     line_bounds: Vec<usize>,
     dict_bounds: Vec<usize>,
@@ -168,6 +169,7 @@ impl Default for Analyzer {
     fn default() -> Self {
         Self {
             bidi: BidiResolver::default(),
+            core_text_breaks: false,
             line_bounds: Vec::new(),
             dict_bounds: Vec::new(),
             dict_scratch: Vec::new(),
@@ -236,7 +238,7 @@ impl Analyzer {
             return;
         }
         const EXT_PUNCT_VIRTUAL_MASK: u128 = PUNCT_VIRTUAL_MASK & !(((1_u128 << UI_PUNCT_COUNT) - 1) << punct_tok(0));
-        let can_fast_wrap = !mode.no_wrap
+        let can_fast_wrap = !self.core_text_breaks && !mode.no_wrap
             && line_break.strictness != LineBreakStrictness::Anywhere
             && line_break.word_break == WordBreakMode::Normal;
         let compact = can_fast_wrap && hint.is_some_and(|h| h.compact) && (mode.byte_order_ltr || base_direction != BaseDirection::Rtl);
@@ -304,7 +306,7 @@ impl Analyzer {
         let win_is_plain_ascii = is_plain_ascii_bytes(win_text.as_bytes());
         if mode.no_wrap {
             self.analyze_no_wrap(win_text, base_direction, mode.byte_order_ltr, None, out);
-        } else if win_is_plain_ascii
+        } else if !self.core_text_breaks && win_is_plain_ascii
             && line_break.strictness != LineBreakStrictness::Anywhere
             && line_break.word_break == WordBreakMode::Normal
         {
@@ -444,6 +446,8 @@ impl Analyzer {
                 false
             } else if line_break.strictness == LineBreakStrictness::Anywhere {
                 is_g
+            } else if self.core_text_breaks {
+                rule_lb || (p_ch == Some('/') && ch.is_ascii_digit() && !pp_ch.is_some_and(|c: char| c.is_ascii_digit()))
             } else if let Some(prev) = p_ch {
                 chromium_break_override(pp_ch, prev, ch).unwrap_or(rule_lb)
             } else {

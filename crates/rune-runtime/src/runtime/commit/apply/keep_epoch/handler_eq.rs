@@ -351,6 +351,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare) 
         app_drag,
         app_drop,
         on_at_bottom,
+        on_scroll_rest,
         on_scroll_snap,
         on_growth_settled,
         on_anim_complete,
@@ -446,6 +447,7 @@ fn same_handlers_rare(a: &crate::el::HandlersRare, b: &crate::el::HandlersRare) 
         && same_app_drag(&a.app_drag, app_drag)
         && same_app_drop(&a.app_drop, app_drop)
         && a.on_at_bottom.is_some() == on_at_bottom.is_some()
+        && a.on_scroll_rest.is_some() == on_scroll_rest.is_some()
         && a.on_scroll_snap.is_some() == on_scroll_snap.is_some()
         && a.on_growth_settled.is_some() == on_growth_settled.is_some()
         && a.on_anim_complete.is_some() == on_anim_complete.is_some()

@@ -75,6 +75,8 @@ struct AttachedSurface {
 }
 
 struct LayerHostCore {
+    presented: Option<crate::window::Presented>,
+    hidden_size: Option<(u32, u32)>,
     gpu: Arc<Gpu>,
     surface: Option<AttachedSurface>,
     renderer: Renderer,
@@ -161,6 +163,7 @@ impl LayerHostCore {
         renderer.set_srgb_blend(srgb_blend);
         let now = crate::time::now();
         let core = Box::new(Self {
+            presented: None, hidden_size: None,
             gpu,
             surface: Some(AttachedSurface { surface, config, pending_resize_px: None, #[cfg(target_vendor = "apple")] copy_src: Default::default(), #[cfg(target_vendor = "apple")] layer }),
             renderer,
@@ -249,6 +252,8 @@ impl LayerHostCore {
     }
 
     fn detach_surface(&mut self) {
+        self.presented = None;
+        self.hidden_size = None;
         self.surface = None;
         self.suspended = true;
         self.post_present_redraw = false;
@@ -291,6 +296,8 @@ impl LayerHostCore {
         let target_format = crate::window::blend_target(config.format, effective_srgb_blend);
         crate::window::rebuild_renderer_core(&self.gpu.device, &mut self.renderer, target_format, rt);
         self.wide_color_depth = wide_color_depth;
+        self.presented = None;
+        self.hidden_size = None;
         self.surface = Some(AttachedSurface { surface, config, pending_resize_px: None, #[cfg(target_vendor = "apple")] copy_src: Default::default(), #[cfg(target_vendor = "apple")] layer });
         self.damage.reset();
         self.surface_health.step(EmbedSurfaceEvent::Resized);
@@ -484,6 +491,52 @@ pub struct LayerHost<S: 'static> {
 const _: () = assert!(std::mem::size_of::<LayerHost<[u8; 65_536]>>() <= 256);
 
 impl<S: 'static> LayerHost<S> {
+    /// Repaint even when the scene matches the previous frame.
+    pub fn redraw(&mut self) { self.core.presented = None; }
+
+    /// Whether this layer has returned its view-sized storage.
+    pub fn hidden(&self) -> bool { self.core.hidden_size.is_some() }
+
+    /// Keep the runtime and return view-sized storage while the layer is out of sight.
+    pub fn hide(&mut self) {
+        if self.core.hidden_size.is_some() { return; }
+        self.redraw();
+        self.trim_memory(true);
+        let Some(a) = self.core.surface.as_mut() else { return };
+        let mut cfg = a.config.clone();
+        let size = (cfg.width, cfg.height);
+        (cfg.width, cfg.height) = (1, 1);
+        if crate::window::configure(&a.surface, &self.core.gpu, &cfg).is_err() { return; }
+        self.core.hidden_size = Some(size);
+        a.config = cfg;
+        if let rune_gpu::CurrentSurfaceTexture::Success(f) | rune_gpu::CurrentSurfaceTexture::Suboptimal(f) = a.surface.get_current_texture() {
+            let view = f.texture.create_view(&rune_gpu::TextureViewDescriptor { format: Some(self.core.renderer.format()), ..Default::default() });
+            let [r, g, b, a] = self.rt.clear_color().map(f64::from);
+            let mut encoder = self.core.gpu.device.create_command_encoder(&Default::default());
+            drop(encoder.begin_render_pass(&rune_gpu::RenderPassDescriptor {
+                label: Some("hidden"),
+                color_attachments: &[Some(rune_gpu::RenderPassColorAttachment {
+                    view: &view, depth_slice: None, resolve_target: None,
+                    ops: rune_gpu::Operations { load: rune_gpu::LoadOp::Clear(rune_gpu::Color { r, g, b, a }), store: rune_gpu::StoreOp::Store },
+                })], ..Default::default()
+            }));
+            self.core.gpu.queue.submit([encoder.finish()]);
+            self.core.gpu.queue.present(f);
+        }
+        rune_gpu::health::poll(&self.core.gpu.device, rune_gpu::PollType::Poll).ok();
+    }
+
+    /// Restore the original surface dimensions before acquiring the next drawable.
+    pub fn show(&mut self) {
+        let Some(size) = self.core.hidden_size.take() else { return };
+        self.redraw();
+        let Some(a) = self.core.surface.as_mut() else { return };
+        let mut cfg = a.config.clone();
+        (cfg.width, cfg.height) = size;
+        if crate::window::configure(&a.surface, &self.core.gpu, &cfg).is_ok() { a.config = cfg; }
+        else { a.pending_resize_px = Some(size); }
+    }
+
     /// Detaches and drops the active GPU swapchain surface while keeping the Rune [`Runtime`],
     /// app state, GPU device, and renderer alive. Call this before the host destroys its native
     /// surface (for example, inside Android's `surfaceDestroyed` before `ANativeWindow_release`).
@@ -581,6 +634,12 @@ impl<S: 'static> LayerHost<S> {
     /// Updates the viewport in points and display scale, reconfiguring the swapchain only when
     /// a surface is attached and its clamped device-pixel dimensions change.
     pub fn resize(&mut self, viewport: (f32, f32), scale: f32) {
+        if let Some(size) = self.core.hidden_size.as_mut() {
+            let vp = embed_frame::sanitize_embed_viewport(viewport, scale, self.core.gpu.device.limits().max_texture_dimension_2d);
+            if !vp.suspended { *size = vp.px; self.rt.core_mut().set_viewport(viewport, vp.scale); }
+            return;
+        }
+        self.redraw();
         let comp = &mut self.compositor;
         self.core.resize(self.rt.core_mut(), viewport, scale, &mut || if let Some(c) = comp.as_mut() { c.release_gpu(); });
     }
@@ -646,11 +705,25 @@ impl<S: 'static> LayerHost<S> {
 }
 
 impl<S: 'static> EmbedSurface for LayerHost<S> {
+    fn skips_unchanged_before_acquire(&self) -> bool {
+        self.core.presented.is_some() && !self.compositor.as_ref().is_some_and(|c| c.draws_own()) && !self.core.post_present_redraw && !self.compositor_animating() && !self.core.gpu.is_lost()
+    }
+
+    fn is_unchanged(&mut self, info: &host_step::StepInfo) -> bool {
+        let rt = self.rt.core();
+        if info.animating || self.compositor.as_ref().is_some_and(|c| c.draws_own()) || self.compositor_animating() || self.core.renderer.async_pipelines_pending()
+            || rt.stale() || rt.has_pull_video_surface() || rt.has_uncomposited_retained_frame()
+            || rt.has_busy_retained_layers() || rt.has_dirty_versioned_shape() || rt.has_pending_frame_captures() { return false; }
+        let Some(a) = self.core.surface.as_ref() else { return false };
+        let ps = rune_host::window::surface::PresentedSurface { swap: crate::window::surface_generation(&a.surface), has_alpha: false, corners: 0.0 };
+        self.core.presented.as_ref().is_some_and(|p| p.unchanged_surface(rt, &a.config, ps, false, None))
+    }
+
     type Drawable = rune_gpu::SurfaceTexture;
     type Prepared = PreparedEmbedFrame;
 
     fn suspended(&self) -> bool {
-        self.core.suspended
+        self.core.suspended || self.core.hidden_size.is_some()
             || self.core.surface.as_ref().is_none_or(|a| a.config.width == 0 || a.config.height == 0)
     }
     #[cfg(target_vendor = "apple")]
@@ -749,6 +822,10 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
     }
 
     fn submit_and_present(&mut self, prepared: PreparedEmbedFrame) -> Instant {
+        if let Some(a) = self.core.surface.as_ref() {
+            let ps = rune_host::window::surface::PresentedSurface { swap: crate::window::surface_generation(&a.surface), has_alpha: false, corners: 0.0 };
+            crate::window::Presented::record_surface(&mut self.core.presented, self.rt.core(), &a.config, ps, self.compositor.as_ref().is_some_and(|c| c.draws_own()));
+        }
         let comp = &mut self.compositor;
         self.core.submit_and_present(self.rt.core_mut(), prepared, self.frame_capture.sink(), &mut || if let Some(c) = comp.as_mut() { c.release_gpu(); })
     }

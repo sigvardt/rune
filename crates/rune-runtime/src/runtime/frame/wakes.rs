@@ -430,6 +430,7 @@ impl RuntimeCore {
             self.frame.schedule_wakes_from(now, tx.wakes.drain(..));
         }
         if let Some(cold) = tx.cold.as_deref_mut() {
+            self.frame.schedule_poll_wakes_from(now, cold.poll_wakes.drain(..));
             if !cold.wall_wakes.is_empty() {
                 self.frame.schedule_wall_wakes(cold.wall_wakes.drain(..));
             }

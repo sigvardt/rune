@@ -174,6 +174,8 @@ pub enum ScrollSnapStop {
 /// container act simultaneously as a vertical snap viewport and a horizontal snap item.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[doc(hidden)] pub struct ScrollSnapSpec {
+    /// Row pitch for a touchscreen picker. Independent of CSS snap targets.
+    pub touch_pitch: f32,
     /// Viewport snap type (`El::scroll_snap_type`).
     #[doc(hidden)] pub snap_type: ScrollSnapType,
     /// Explicit viewport snapport inset `[top, right, bottom, left]` in points
@@ -195,6 +197,7 @@ impl ScrollSnapSpec {
     #[inline]
     #[doc(hidden)] pub fn is_default(&self) -> bool {
         self.snap_type == ScrollSnapType::None
+            && self.touch_pitch == 0.0
             && self.padding.is_none()
             && self.align_x == ScrollSnapAlign::None
             && self.align_y == ScrollSnapAlign::None
@@ -234,7 +237,7 @@ fn sanitize_signed(v: f32) -> f32 {
 }
 
 impl El {
-    fn edit_scroll_snap(&mut self, f: impl FnOnce(&mut ScrollSnapSpec)) {
+    pub(super) fn edit_scroll_snap(&mut self, f: impl FnOnce(&mut ScrollSnapSpec)) {
         let mut spec = self
             .cold
             .scroll_snap

@@ -290,6 +290,7 @@ impl TextSystem {
             last_plain_hit: None,
             sans: String::new(),
             mono: String::new(),
+            core_text_breaks: crate::CORE_TEXT_BREAKS.load(std::sync::atomic::Ordering::Relaxed),
             family_stacks: Default::default(),
             feature_cache: Default::default(),
             atlas: Atlas::empty(),

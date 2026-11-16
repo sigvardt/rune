@@ -188,6 +188,7 @@ impl Tx {
     /// cancels) a timer.
     #[doc(hidden)] pub fn has_arming_wakes(&self) -> bool {
         !self.wakes.is_empty()
+            || self.cold().is_some_and(|cold| !cold.poll_wakes.is_empty())
             || self.cold().is_some_and(|cold| {
                 !cold.wall_wakes.is_empty()
                     || cold

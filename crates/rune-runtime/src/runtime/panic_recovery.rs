@@ -721,6 +721,7 @@ impl RuntimeCore {
                 }
             }
         };
+        if res.is_some() { self.frame.take_poll_wake(self.replace_poll_wakes, one); }
         if res != Some(false) { self.commit.note_state_mutated(); }
         res
     }

@@ -5,6 +5,17 @@ use super::*;
 use crate::machine::Effects;
 use crate::runtime::scroll_mode::{self as mode, Event as ModeEvent};
 
+/// Below this speed (points a second) a snapping coast eases onto its row: an aimed coast has
+/// half a point left (its decay stops at 1), and a finger lifted still between rows all of it.
+const SNAP_EASE: f32 = 1.0;
+
+/// The row of `pitch` nearest `offset`, within the viewport's `max`.
+fn snap_row(offset: f64, pitch: f32, max: f64) -> f64 {
+    let pitch = f64::from(pitch);
+    ((offset / pitch).round() * pitch).clamp(0.0, (max / pitch).floor() * pitch)
+}
+
+
 /// Rubber-band resistance coefficient and asymptote dimension shared by touch pans,
 /// trackpad pans and anchor-shift alignment.
 #[doc(hidden)] pub const RUBBER_COEFF: f64 = 0.55;
@@ -558,6 +569,11 @@ impl RuntimeCore {
         self.apply_touch(effects)
     }
 
+    /// The rows viewport `id` rests on (`El::scroll_snap`), 0 for none.
+    pub(crate) fn snap_pitch(&self, id: NodeId) -> f32 {
+        self.tree.node_index.get(&id).and_then(|&i| self.tree.node(i).scroll_snap.as_ref()).map_or(0.0, |spec| spec.touch_pitch)
+    }
+
     /// Step the pan and carry out what the transition asked for.
     pub(crate) fn step_touch(&mut self, event: TouchEvent) {
         let effects = step(self.pointer.touch_scroll_mut(), event);
@@ -609,6 +625,13 @@ impl RuntimeCore {
                         let (off, max) = sanitize_axis(st, horizontal);
                         (if horizontal { st.x.toward(clamped) as f32 } else { -clamped as f32 }, off, max)
                     }) else { continue };
+                    let pitch = if horizontal || !touch_origin { 0.0 } else { self.snap_pitch(id) };
+                    let offset_vel = if pitch > 0.0 && (0.0..=max).contains(&off) {
+                        let decay = f64::from(SCROLL_DECAY);
+                        let travel = f64::from(offset_vel) / decay;
+                        let coast = if travel.abs() > 4.0 * f64::from(pitch) { travel } else { 0.0 };
+                        ((snap_row(off + coast, pitch, max) - off) * decay) as f32
+                    } else { offset_vel };
                     let at_wall = !self.allows_rubber_band(id, horizontal)
                         && ((off <= 0.0 && offset_vel < 0.0) || (off >= max && offset_vel > 0.0));
                     if at_wall {
@@ -650,6 +673,7 @@ impl RuntimeCore {
                     let moved = !before.is_finite() || (*offset - before).abs() > 1e-6;
                     let axis = if horizontal { 0 } else { 1 };
                     st.clear_fling_axis(axis);
+                    st.touch_moved |= moved;
                     if !horizontal { st.mode = st.mode.to_rest(); }
                     if moved {
                         st.moved();
@@ -701,6 +725,7 @@ impl RuntimeCore {
                     let curve = self.pointer.touch_scroll().map_or(StretchCurve::Touch, TouchScroll::curve);
                     let allow_rubber = self.allows_rubber_band(id, horizontal);
                     let (track_hand, now) = (self.tracks_hand_scroll_hover(), self.clock);
+                    let pitch = if horizontal || !touch_origin { 0.0 } else { self.snap_pitch(id) };
                     let (moving, hand_stepped) = 'coast: {
                         let Some(st) = self.scroll.scrolls.get_mut(&id) else { continue 'effects };
                         let max = clamp_max(overflow);
@@ -714,6 +739,15 @@ impl RuntimeCore {
                         }
                         let before = *offset;
                         let edge = offset.clamp(0.0, max);
+                        if pitch > 0.0 && (v.abs() < SNAP_EASE || self.reduced_motion || self.settled) {
+                            let to = snap_row(edge, pitch, max);
+                            let delta = to - before;
+                            let moving = !self.reduced_motion && !self.settled && delta.abs() > 0.001;
+                            *offset = if moving { before + delta * (1.0 - (-22.0 * f64::from(dt)).exp()) } else { to };
+                            st.halt();
+                            st.moved();
+                            break 'coast (moving, delta != 0.0 && track_hand);
+                        }
                         if curve != StretchCurve::HostTrackpad {
                             let (v, moving, source, moved) = scroll_fling::step_elastic_coast_with_stop(
                                 offset,
@@ -723,8 +757,9 @@ impl RuntimeCore {
                                 allow_rubber,
                                 self.reduced_motion || self.settled,
                                 scroll_fling::CoastBrake::Touch,
-                                coast_stop_vel(touch_origin),
+                                if pitch > 0.0 { SNAP_EASE } else { coast_stop_vel(touch_origin) },
                             );
+                            let moving = moving || (pitch > 0.0 && (*offset - snap_row(*offset, pitch, max)).abs() > 1e-3);
                             let was_moving = v0.abs() > 1.0 || before != edge || moving;
                             let _ = mode::step(&mut st.mode, ModeEvent::Coast { moving: was_moving, source });
                             if horizontal { st.x.set_coast(v); } else if v != 0.0 { st.mode = st.mode.to_momentum(v); } else { st.halt(); }
@@ -777,7 +812,17 @@ impl RuntimeCore {
                     if moving && self.paint.has_active_retained_layers() {
                         self.request_lazy_pose_arm_for_touch_coast(id);
                     }
-                    active = Some(moving);
+                    let mut queued = false;
+                    if !moving && let Some(st) = self.scroll.scrolls.get_mut(&id)
+                        && std::mem::take(&mut st.touch_moved)
+                        && let Some(&i) = self.tree.node_index.get(&id)
+                        && self.tree.node(i).handlers.on_scroll_rest.is_some()
+                    {
+                        let at = if horizontal { st.x.offset } else { st.offset };
+                        self.frame.queue.push(Action::ScrollRest(self.tree.node(i).path.clone(), at as f32));
+                        queued = true;
+                    }
+                    active = Some(moving || queued);
                 }
             }
         }

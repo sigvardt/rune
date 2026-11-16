@@ -96,6 +96,12 @@ pub use rune_el::runtime::touch::TouchPhase;
 }
 
 impl Touch {
+    /// The finger is panning viewport `id`: a press that landed outside it (plain words over a
+    /// row beneath) is cancelled with the pan, the same as a press inside it.
+    pub(super) fn panning(&self, id: NodeId) -> bool {
+        self.state.single().is_some_and(|f| f.uikit && matches!(f.mode, Mode::Pan { scroll, .. } if scroll == id))
+    }
+
     /// Next wake deadline on the runtime clock for an armed touch hold, or `None` when idle.
     #[inline]
     #[doc(hidden)] pub fn hold_deadline(&self) -> Option<f64> { self.hold.deadline() }
@@ -381,6 +387,7 @@ impl RuntimeCore {
                 TouchEffect::ClearTitlebar => self.host.titlebar.clear(),
                 TouchEffect::BeginPan { origin, horizontal, vertical } => {
                     let pan_id = self.touch_scroll_pan(origin.0, origin.1, horizontal, vertical).0;
+                    if self.uikit_touch { self.drop_press_selection(); }
                     if pan_id.is_some() && self.pointer.app_drag.is_pending() {
                         self.cancel_app_drag_with(false);
                         if let Some(held) = self.pointer.press.held_mut() {
@@ -543,6 +550,10 @@ impl RuntimeCore {
         self.pointer.touch.down_time = time;
         self.pointer.touch.down_telemetry = self.scoped_pointer_telemetry();
         self.dispatch_touch(app, TouchInput::StartSingle { id, pos: (x, y), time, mode });
+        let picker = scroll.is_some_and(|id| self.snap_pitch(id) > 0.0);
+        if let TouchState::Single(f) = &mut self.pointer.touch.state {
+            f.uikit = self.uikit_touch || picker;
+        }
     }
 
     fn touch_move(&mut self, app: &dyn ViewDriver, id: u64, x: f32, y: f32, time: f64) {
@@ -735,7 +746,11 @@ impl RuntimeCore {
             self.sync_pressing_observer(false);
             return;
         }
-        if !target.is_some_and(|t| self.press_keeps_selection(t))
+        // hq: on touch a drag over text with nothing to scroll marks nothing, as UIKit's text
+        // does (a long press selects); what the press began is dropped.
+        if self.uikit_touch {
+            self.drop_press_selection();
+        } else if !target.is_some_and(|t| self.press_keeps_selection(t))
             && (self.selectable_at(x, y).is_some() || self.marker_anchor_at(x, y).is_some())
         {
             self.press_selection(target, x, y);

@@ -197,6 +197,7 @@ use super::{MemoDiff, diff, field_dbg, field_opt_changed, field_opt_dbg, opt_f32
         || ia.local_only != ib.local_only
         || ia.secure != ib.secure
         || ia.selection_style != ib.selection_style
+        || ia.caret_size != ib.caret_size
         || ia.input_mode != ib.input_mode
         || ia.enter_key_hint != ib.enter_key_hint
         || ia.autofill != ib.autofill
@@ -358,6 +359,7 @@ fn diff_handlers_rare(
         app_drag,
         app_drop,
         on_at_bottom,
+        on_scroll_rest,
         on_scroll_snap,
         on_growth_settled,
         on_anim_complete,
@@ -591,6 +593,7 @@ fn diff_handlers_rare(
         && a.on_drag_end.is_some() == on_drag_end.is_some()
         && a.drop.is_some() == drop.is_some()
         && a.on_at_bottom.is_some() == on_at_bottom.is_some()
+        && a.on_scroll_rest.is_some() == on_scroll_rest.is_some()
         && a.on_scroll_snap.is_some() == on_scroll_snap.is_some()
         && a.on_growth_settled.is_some() == on_growth_settled.is_some()
         && a.on_anim_complete.is_some() == on_anim_complete.is_some()

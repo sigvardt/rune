@@ -177,6 +177,7 @@ pub struct TextSystem {
     last_plain_hit: Option<Box<layout::cache::PlainHitL0>>,
     pub sans: String,
     pub mono: String,
+    pub(crate) core_text_breaks: bool,
     /// Cached resolved base family stacks and reusable per-shape scratch buffers (`layout::shape_styles`).
     family_stacks: layout::shape_styles::FamilyStackCache,
     feature_cache: layout::span::FeatureCache,
@@ -233,3 +234,11 @@ mod tests;
 
 #[cfg(all(test, feature = "text-full"))]
 mod web_browser_tests;
+
+#[cfg(feature = "text-full")]
+static CORE_TEXT_BREAKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Use Apple line breaking for text systems created after this call.
+#[cfg(feature = "text-full")]
+pub fn set_core_text_breaks(enabled: bool) {
+    CORE_TEXT_BREAKS.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}

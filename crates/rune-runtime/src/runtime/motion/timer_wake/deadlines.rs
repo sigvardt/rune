@@ -216,6 +216,9 @@ impl FrameState {
         for delay in self.pending.wakes.drain(..) {
             insert_unkeyed_wake(&mut self.wake_deadlines, now + delay.as_secs_f64());
         }
+        let poll = self.pending.cold.as_deref_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default();
+        self.schedule_poll_wakes_from(now, poll);
+
         if let Some(cold) = self.pending.cold.as_deref_mut() {
             for deadline_ns in cold.wall_wakes.drain(..) {
                 self.wall_wakes.insert_unkeyed(deadline_ns);
@@ -369,4 +372,37 @@ impl FrameState {
         self.keyed_wakes.clear();
         self.wall_wakes.clear();
     }
+}
+impl FrameState {
+    /// With `replace_poll_wakes`: `poll` runs again at every frame and asks again for what it
+    /// still waits on, so only its latest asks stand. Kept all, every frame of a burst left its
+    /// poll's wake behind, and a poll that asks every 100 ms woke its host about once a frame.
+    /// Next-frame asks (`ZERO`) stay as they were. The new asks count from the same time as before.
+    #[doc(hidden)] pub fn take_poll_wake(&mut self, replace: bool, one: &mut Tx) {
+        if !replace {
+            return;
+        }
+        for old in std::mem::take(&mut self.poll_deadlines) {
+            if let Ok(index) = self.wake_deadlines.binary_search_by(|t| t.total_cmp(&old)) {
+                self.wake_deadlines.remove(index);
+            }
+        }
+        if let Some(cold) = self.pending.cold.as_deref_mut() { cold.poll_wakes.clear(); }
+        if one.wakes.iter().any(|d| !d.is_zero()) {
+            let later: Vec<_> = one.wakes.iter().copied().filter(|d| !d.is_zero()).collect();
+            one.cold_mut().poll_wakes.extend(later);
+            one.wakes.retain(|d| d.is_zero());
+        }
+    }
+
+    /// Schedules the later wakes a poll asked for from `now`, keeping note of them
+    /// (`take_poll_wake`).
+    #[doc(hidden)] pub fn schedule_poll_wakes_from(&mut self, now: f64, poll: impl IntoIterator<Item = std::time::Duration>) {
+        for delay in poll {
+            let deadline = now + delay.as_secs_f64();
+            insert_unkeyed_wake(&mut self.wake_deadlines, deadline);
+            if !self.poll_deadlines.contains(&deadline) { self.poll_deadlines.push(deadline); }
+        }
+    }
+
 }

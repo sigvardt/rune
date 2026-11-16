@@ -396,3 +396,6 @@ pub mod web {
         mod test_id_tests;
     }
 }
+
+#[cfg(test)]
+mod squash_tests;

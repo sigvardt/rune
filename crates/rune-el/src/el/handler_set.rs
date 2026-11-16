@@ -17,7 +17,7 @@ use crate::el::visuals::slot::{
     COLD_POOL_GAUGE, ColdRcPool, clear_cold_rc_pool, park_cold_rc, pop_cold_rc, trim_cold_rc_pool,
 };
 use crate::el::{
-    A11yActionFn, A11yTextActionFn, AnimCompleteFn, AnyPressFn, AtBottomFn, BackGestureFn, Cursor, DragEndFn, DragFn,
+    A11yActionFn, A11yTextActionFn, AnimCompleteFn, AnyPressFn, AtBottomFn, ScrollRestFn, BackGestureFn, Cursor, DragEndFn, DragFn,
     DragOutFn, DropSpec, InputKeyFn, LanguagesFn, LayoutTxFn, MagicTapFn, ModalSpec, PasteFn,
     PointerFn, PointerMotionFn, PressFn, ScrollOffsetFn, ScrollOffsetTxFn, ScrollSnapFn,
     SelectionChangeFn,
@@ -281,6 +281,7 @@ impl DerefMut for HandlersMid {
     pub app_drag: Option<Box<crate::app_drag::AppDragSourceSpec>>,
     pub app_drop: Option<Box<crate::app_drag::AppDropSpec>>,
     pub on_at_bottom: Option<AtBottomFn>,
+    pub on_scroll_rest: Option<ScrollRestFn>,
     pub on_scroll_snap: Option<ScrollSnapFn>,
     pub on_growth_settled: Option<PressFn>,
     /// `El::on_anim_complete`: runs when an animation tagged with `AnimExt::completion(token)` settles or cancels.
@@ -754,6 +755,7 @@ impl Empty for HandlersRare {
         app_drag: None,
         app_drop: None,
         on_at_bottom: None,
+        on_scroll_rest: None,
         on_scroll_snap: None,
         on_growth_settled: None,
         on_anim_complete: None,

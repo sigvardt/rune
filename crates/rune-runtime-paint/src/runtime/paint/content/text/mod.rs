@@ -251,7 +251,16 @@ impl PaintContentTextCoreExt for RuntimeCore {
             }
             let start = self.instances.len();
             self.paint_selectable_text(&mut leaf, sel_ranges, mark_ranges);
+            let glyph_start = self.instances.len();
             self.paint_text_glyphs(&leaf, &link_fx, opening.as_mut(), glyph_count);
+            let node = self.tree.node(leaf.i);
+            if node.live.iter().any(|b| b.property == crate::live::Property::Squash)
+                && let Some(squash) = self.scene.get(node.id, P_SQUASH)
+            {
+                for glyph in &mut self.instances[glyph_start..] {
+                    *glyph = helpers::squash_glyph(*glyph, (leaf.y0 + leaf.y1) * 0.5, squash.max(0.0));
+                }
+            }
             if let (Some(base), Some(open)) = (deco, &opening) {
                 // Only the glyph pass knows each word's ink. Keep the foreground
                 // in the unused quad-cache scratch while painting its underlay.

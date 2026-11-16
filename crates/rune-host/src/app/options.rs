@@ -48,6 +48,9 @@ impl<S: 'static> App<S> {
         /// backgrounds, as CoreText does. On by default. With a `Compositor`, `Frame::srgb_blend`
         /// says which encoding its passes must match.
         srgb_blend(enabled: bool) => runtime.srgb_blend;
+        /// Replace delayed poll wakes at each poll. Other timers are unaffected.
+        replace_poll_wakes(enabled: bool) => runtime.replace_poll_wakes;
+        uikit_touch(enabled: bool) => runtime.uikit_touch;
         /// Opts this window into retaining a full-window `"last frame"` partial-damage texture
         /// above Apple Silicon's default `8 MiB` cap (default `false`).
         ///

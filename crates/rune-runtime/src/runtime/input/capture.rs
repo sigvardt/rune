@@ -727,7 +727,7 @@ impl PointerState {
         let nodes = &tree.nodes;
         let inside = std::iter::successors(nodes[i].parent(), |&p| nodes[p].parent())
             .any(|p| nodes[p].id == id);
-        if inside
+        if (inside || self.touch.panning(id))
             && nodes[i].handlers.on_drag.is_none()
             && let Some(held) = self.press.held_mut()
         {

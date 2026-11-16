@@ -58,7 +58,16 @@ use super::*;
     } else {
         [cx / s, cy / s, 2.0 * scale, h / s]
     };
-    Some((caret_rect, area))
+    Some((sized_caret(caret_rect, input.caret_size, scale, s), area))
+}
+
+/// `El::caret_size`: the painted caret `width` by `height` points, at the default bar's place
+/// along the line and on its centre, as UIKit draws a text view's; without it, `rect` itself.
+#[doc(hidden)] pub fn sized_caret(rect: [f32; 4], size: Option<(f32, f32)>, scale: f32, s: f32) -> [f32; 4] {
+    let Some((wide, tall)) = size else { return rect };
+    let w = if (scale - 1.0).abs() <= 1e-5 { (wide * s).round().max(1.0) } else { (wide * s * scale).max(1.0) };
+    let t = tall * s * scale;
+    [rect[0], rect[1] + (rect[3] - t) / 2.0, w, t]
 }
 
 /// `input_caret` for a field the app lays out (`El::text_geometry`): the caret and the input
@@ -600,4 +609,17 @@ impl RevAllSlots {
             }
         }
     }
+}
+
+/// A glyph instance drawn `k` times as tall about the line `cy` (`El::live_squash`), as wide as
+/// before. An alpha glyph keeps its atlas footprint in `uv.zw`, so the shader samples it
+/// filtered; an outline glyph, whose pen scales evenly, stays as it is.
+#[doc(hidden)] pub fn squash_glyph(mut g: Instance, cy: f32, k: f32) -> Instance {
+    if k == 1.0 || (g.params[1] == rune_paint::KIND_GLYPH && g.radii[3] > 0.0) { return g; }
+    if g.params[1] == rune_paint::KIND_GLYPH && g.uv[2] == 0.0 {
+        (g.uv[2], g.uv[3]) = (g.rect[2] * if g.radii[0] > 0.5 { 3.0 } else { 1.0 }, g.rect[3]);
+    }
+    g.rect[1] = cy + (g.rect[1] - cy) * k;
+    g.rect[3] *= k;
+    g
 }

@@ -79,6 +79,8 @@ use wall::WallWakeState;
     #[cfg(debug_assertions)]
     #[doc(hidden)] pub live_only_check: bool,
     wake_deadlines: Vec<f64>,
+    /// The deadlines the last `poll` asked for (`take_poll_wake`), among `wake_deadlines`.
+    poll_deadlines: Vec<f64>,
     keyed_wakes: Vec<KeyedWakeDeadline>,
     wall_wakes: WallWakeState,
     #[cfg(any(test, feature = "test-helpers"))]
@@ -108,6 +110,7 @@ impl FrameState {
             queue: ActionQueue::default(),
             pending: Tx::default(),
             wake_deadlines: Vec::new(),
+            poll_deadlines: Vec::new(),
             keyed_wakes: Vec::new(),
             wall_wakes: WallWakeState::default(),
             #[cfg(any(test, feature = "test-helpers"))]

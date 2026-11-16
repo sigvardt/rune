@@ -184,6 +184,7 @@ impl GlideTo {
 
 #[derive(Clone, Debug, Default)]
 #[doc(hidden)] pub struct ScrollState {
+    pub touch_moved: bool,
     #[doc(hidden)] pub offset: f64,
     /// What moves it, with the hand's latches for this frame (`runtime/scroll/mode.rs`).
     #[doc(hidden)] pub mode: ScrollMode,

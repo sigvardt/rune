@@ -250,6 +250,26 @@ impl El {
         };
     }
 
+    /// On a vertical scroll viewport, rest only on multiples of `pitch` points, as a picker's
+    /// wheel rests on a row: a lifted finger's coast is sped up or slowed so it ends on the row
+    /// it would have come nearest (UIKit's `targetContentOffset`), and a finger lifted still
+    /// eases onto the nearest row. Make the content's overflow a multiple of `pitch` so both
+    /// ends are rows. Wheels and keys scroll as before. Anything not finite or not above 0 is
+    /// none.
+    pub fn scroll_snap(mut self, pitch: f32) -> Self {
+        self.edit_scroll_snap(|spec| spec.touch_pitch = if pitch.is_finite() && pitch > 0.0 { pitch } else { 0.0 });
+        self
+    }
+    /// On a scroll viewport, called with where it stands (its vertical offset in points) when a
+    /// finger's pan of it, and the coast after, come to rest: where a picker's wheel takes the
+    /// row it stopped on, as UIKit's `scrollViewDidEndDecelerating`, once and not per frame.
+    /// A finger lifted without moving it reports nothing.
+    pub fn on_scroll_rest<S: 'static>(mut self, f: impl Fn(&mut S, f32) + 'static) -> Self {
+        rune_core::render_used::mark_layer_isolation();
+        self.handlers.on_scroll_rest = Some(Rc::new(move |s, at| { f(downcast::<S>(s), at); true }));
+        self
+    }
+
     /// On a scroll viewport, called with whether it shows its bottom (within a point): once
     /// after its first layout, then only when that changes, never per frame. Pair with
     /// [`Tx::scroll_to_bottom`] for a "jump to latest" button.
@@ -714,3 +734,5 @@ impl crate::input::canvas_input::WheelEvent {
         self
     }
 }
+
+#[doc(hidden)] pub type ScrollRestFn = Rc<dyn Fn(crate::states::States<'_>, f32) -> bool>;

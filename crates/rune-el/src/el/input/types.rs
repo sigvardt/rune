@@ -431,6 +431,7 @@ pub struct InputSpec {
     #[doc(hidden)] pub secure: bool,
     /// [`El::selection_style`]: the selection's highlight and ink, by window focus, over `selection`.
     #[doc(hidden)] pub selection_style: Option<SelectionStyle>,
+    #[doc(hidden)] pub caret_size: Option<(f32, f32)>,
     /// [`El::input_mode`]: virtual keyboard / input mode hint (HTML `inputmode`).
     #[doc(hidden)] pub input_mode: InputMode,
     /// [`El::enter_key_hint`]: virtual keyboard Enter/Return key action hint (HTML `enterkeyhint`).
@@ -681,6 +682,7 @@ impl InputSpec {
             local_only: false,
             secure: false,
             selection_style: None,
+            caret_size: None,
             input_mode: InputMode::Text,
             enter_key_hint: None,
             autofill: None,

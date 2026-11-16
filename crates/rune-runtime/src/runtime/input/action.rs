@@ -51,6 +51,7 @@ use queue::{handler_name_for, stall_path};
     /// `El::on_selection_change`.
     SelectionChange(types::NodePath, crate::SelectionChange),
     AtBottom(types::NodePath, bool),
+    ScrollRest(types::NodePath, f32),
     ScrollSnap(types::NodePath, Option<std::rc::Rc<str>>),
     GrowthSettled(types::NodePath),
     AnimComplete {

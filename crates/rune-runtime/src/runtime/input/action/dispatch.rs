@@ -100,6 +100,10 @@ impl RuntimeCore {
                 f(app.states(), delta, one);
                 true
             }
+            Action::ScrollRest(path, at) => self
+                .node(&path)
+                .and_then(|n| n.handlers.on_scroll_rest.clone())
+                .is_some_and(|f| f(app.states(), at)),
             Action::AtBottom(path, at) => self
                 .node(&path)
                 .and_then(|n| n.handlers.on_at_bottom.clone())

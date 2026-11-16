@@ -87,6 +87,8 @@ impl RuntimeCore {
             events: Vec::new(),
             stats: FrameStats::default(),
             ambient: None,
+            replace_poll_wakes: false,
+            uikit_touch: false,
             double_click_interval: 0.5,
             help_delay: 0.5,
             _core_end: CoreEnd,
@@ -115,6 +117,8 @@ impl RuntimeCore {
             tab_visits_controls,
             text_drag_and_drop,
             srgb_blend,
+            replace_poll_wakes,
+            uikit_touch,
             font_smoothing,
             respect_user_font_smoothing,
             emoji_family,
@@ -146,6 +150,8 @@ impl RuntimeCore {
         self.set_tab_visits_controls(tab_visits_controls);
         self.set_text_drag_and_drop(text_drag_and_drop);
         self.set_srgb_blend(srgb_blend);
+        self.replace_poll_wakes = replace_poll_wakes;
+        self.uikit_touch = uikit_touch;
         self.set_respect_user_font_smoothing(respect_user_font_smoothing);
         self.set_font_smoothing(font_smoothing);
         if let Some(emoji) = emoji_family {
