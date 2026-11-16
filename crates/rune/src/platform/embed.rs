@@ -183,6 +183,7 @@ impl LayerHostCore {
         surface: wgpu::Surface<'static>,
         viewport: (f32, f32),
         scale: f32,
+        translucent: bool,
     ) -> Result<(Self, (f32, f32), f32, Instant), String> {
         let scale = scale.max(1.0);
         let max_dim = gpu.device.limits().max_texture_dimension_2d.max(1);
@@ -192,9 +193,9 @@ impl LayerHostCore {
         let srgb_blend = true;
         let (mut config, alpha_mode) = crate::window::surface_config(&surface, &gpu.adapter, (px_w, px_h), srgb_blend, false)
             .ok_or_else(|| "embedded native surface has no supported wgpu surface configuration".to_owned())?;
-        // A transparent embedded surface blends with the native view behind it. The mode falls
+        // A transparent embedded surface (a CAMetalLayer) blends with the native view behind it. The mode falls
         // back to the default when no translucent mode is supported.
-        if let Some(alpha_mode) = alpha_mode { config.alpha_mode = alpha_mode; }
+        if translucent && let Some(alpha_mode) = alpha_mode { config.alpha_mode = alpha_mode; }
         crate::window::configure(&surface, &gpu, &config)?;
         let mut renderer = Renderer::try_new(&gpu.device, crate::window::blend_target(config.format, srgb_blend))?;
         renderer.attach_gpu(&gpu);
@@ -230,7 +231,7 @@ impl LayerHostCore {
                 .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer))
                 .map_err(|e| format!("create_surface_unsafe: {e}"))?
         };
-        Self::from_gpu_and_surface(gpu, surface, viewport, scale)
+        Self::from_gpu_and_surface(gpu, surface, viewport, scale, true)
     }
 
     #[cfg(target_os = "android")]
@@ -241,7 +242,7 @@ impl LayerHostCore {
     ) -> Result<(Self, (f32, f32), f32, Instant), String> {
         // SAFETY: caller guarantees `native_window` is a valid `ANativeWindow*` outliving this surface until detached.
         let (gpu, surface) = unsafe { android_gpu_and_surface(native_window, false) }?;
-        Self::from_gpu_and_surface(gpu, surface, viewport, scale)
+        Self::from_gpu_and_surface(gpu, surface, viewport, scale, false)
 
     }
 
@@ -428,6 +429,8 @@ pub struct LayerHost<S: 'static> {
     clipboard: Option<crate::clipboard::Client>,
     wake: Waker,
     rt: Runtime<S>,
+    /// What the last presented frame drew: a frame that would draw the same takes no drawable.
+    presented: Option<crate::window::Presented>,
 }
 
 impl<S: 'static> LayerHost<S> {
@@ -486,7 +489,7 @@ impl<S: 'static> LayerHost<S> {
             crate::platform::text_scale::follow_waker(text_scale_wake);
         }
         core.configure_runtime(rt.core_mut(), now);
-        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt })
+        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt, presented: None })
     }
 
     /// Reattaches a fresh `CAMetalLayer *` after [`Self::detach_surface`], keeping the existing
@@ -502,6 +505,7 @@ impl<S: 'static> LayerHost<S> {
         viewport: (f32, f32),
         scale: f32,
     ) -> Result<(), String> {
+        self.presented = None;
         // SAFETY: caller upholds `attach_core_animation_layer`'s safety contract.
         unsafe { self.core.attach_core_animation_layer(self.rt.core_mut(), layer, viewport, scale) }
     }
@@ -545,13 +549,14 @@ impl<S: 'static> LayerHost<S> {
         rt.core_mut().host.open_urls_natively = true;
         rt.core_mut().host.text_menus = true;
         core.configure_runtime(rt.core_mut(), now);
-        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt })
+        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt, presented: None })
     }
 
     /// Detaches and drops the active GPU swapchain surface while keeping the Rune [`Runtime`],
     /// app state, GPU device, and renderer alive. Call this before the host destroys its native
     /// surface (for example, inside Android's `surfaceDestroyed` before `ANativeWindow_release`).
     pub fn detach_surface(&mut self) {
+        self.presented = None;
         self.core.detach_surface();
     }
 
@@ -573,6 +578,7 @@ impl<S: 'static> LayerHost<S> {
         viewport: (f32, f32),
         scale: f32,
     ) -> Result<(), String> {
+        self.presented = None;
         // SAFETY: caller upholds `attach_native_window`'s safety contract.
         unsafe { self.core.attach_native_window(self.rt.core_mut(), native_window, viewport, scale) }
     }
@@ -640,7 +646,18 @@ impl<S: 'static> LayerHost<S> {
     /// Updates the viewport in points and display scale, reconfiguring the swapchain only when
     /// a surface is attached and its clamped device-pixel dimensions change.
     pub fn resize(&mut self, viewport: (f32, f32), scale: f32) {
+        let size = |core: &LayerHostCore| core.surface.as_ref().map(|a| (a.config.width, a.config.height));
+        let before = size(&self.core);
         self.core.resize(self.rt.core_mut(), viewport, scale);
+        if size(&self.core) != before {
+            self.presented = None;
+        }
+    }
+
+    /// Forgets the last presented frame, so the next one draws even if it builds the same
+    /// instances (the layer's contents were lost or replaced).
+    pub fn redraw(&mut self) {
+        self.presented = None;
     }
 
     /// Releases cached glyph layouts, dormant scene slots, spare buffers, image atlas pages
@@ -734,6 +751,30 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
     fn with_driver<R>(&mut self, f: impl FnOnce(&mut FrameClock, &mut RuntimeCore, &mut dyn AppDriver) -> R) -> R {
         let (rt, mut app) = self.rt.split_mut();
         f(&mut self.core.clock, rt, &mut app)
+    }
+
+    fn presented(&self) -> Option<&crate::window::Presented> {
+        self.presented.as_ref()
+    }
+
+    fn frame_unchanged(&mut self) -> bool {
+        let Some(attached) = &self.core.surface else { return false };
+        self.presented.as_ref().is_some_and(|p| p.same_core(self.rt.core(), &attached.config))
+    }
+
+    fn draws_own(&self) -> bool {
+        self.compositor.as_ref().is_some_and(|c| c.draws_own())
+    }
+
+    fn record_presented(&mut self) {
+        let composed = self.compositor.as_ref().is_some_and(|c| c.draws_own());
+        if let Some(attached) = &self.core.surface {
+            crate::window::Presented::record_core(&mut self.presented, self.rt.core(), &attached.config, composed);
+        }
+    }
+
+    fn forget_presented(&mut self) {
+        self.presented = None;
     }
 }
 
