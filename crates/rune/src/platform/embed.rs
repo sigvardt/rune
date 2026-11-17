@@ -431,6 +431,9 @@ pub struct LayerHost<S: 'static> {
     rt: Runtime<S>,
     /// What the last presented frame drew: a frame that would draw the same takes no drawable.
     presented: Option<crate::window::Presented>,
+    /// Out of sight since `hide`: the swapchain is 1×1 and the renderer holds nothing between
+    /// frames. `shown` is the view's size `show` configures again; `None` while in sight.
+    hidden: Option<(u32, u32)>,
 }
 
 impl<S: 'static> LayerHost<S> {
@@ -489,7 +492,7 @@ impl<S: 'static> LayerHost<S> {
             crate::platform::text_scale::follow_waker(text_scale_wake);
         }
         core.configure_runtime(rt.core_mut(), now);
-        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt, presented: None })
+        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt, presented: None, hidden: None })
     }
 
     /// Reattaches a fresh `CAMetalLayer *` after [`Self::detach_surface`], keeping the existing
@@ -506,6 +509,7 @@ impl<S: 'static> LayerHost<S> {
         scale: f32,
     ) -> Result<(), String> {
         self.presented = None;
+        self.hidden = None;
         // SAFETY: caller upholds `attach_core_animation_layer`'s safety contract.
         unsafe { self.core.attach_core_animation_layer(self.rt.core_mut(), layer, viewport, scale) }
     }
@@ -549,7 +553,7 @@ impl<S: 'static> LayerHost<S> {
         rt.core_mut().host.open_urls_natively = true;
         rt.core_mut().host.text_menus = true;
         core.configure_runtime(rt.core_mut(), now);
-        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt, presented: None })
+        Ok(Self { core, compositor: None, clipboard: None, wake: host_wake, rt, presented: None, hidden: None })
     }
 
     /// Detaches and drops the active GPU swapchain surface while keeping the Rune [`Runtime`],
@@ -557,6 +561,7 @@ impl<S: 'static> LayerHost<S> {
     /// surface (for example, inside Android's `surfaceDestroyed` before `ANativeWindow_release`).
     pub fn detach_surface(&mut self) {
         self.presented = None;
+        self.hidden = None;
         self.core.detach_surface();
     }
 
@@ -579,6 +584,7 @@ impl<S: 'static> LayerHost<S> {
         scale: f32,
     ) -> Result<(), String> {
         self.presented = None;
+        self.hidden = None;
         // SAFETY: caller upholds `attach_native_window`'s safety contract.
         unsafe { self.core.attach_native_window(self.rt.core_mut(), native_window, viewport, scale) }
     }
@@ -649,6 +655,19 @@ impl<S: 'static> LayerHost<S> {
         let size = |core: &LayerHostCore| core.surface.as_ref().map(|a| (a.config.width, a.config.height));
         let before = size(&self.core);
         self.core.resize(self.rt.core_mut(), viewport, scale);
+        // Hidden, the swapchain stays 1×1; `show` configures the size this resize remembered.
+        if let Some(shown) = self.hidden.as_mut()
+            && let Some(attached) = self.core.surface.as_mut()
+        {
+            *shown = (attached.config.width, attached.config.height);
+            if *shown != (1, 1) {
+                attached.config.width = 1;
+                attached.config.height = 1;
+                if let Err(error) = crate::window::configure(&attached.surface, &self.core.gpu, &attached.config) {
+                    eprintln!("rune: embedded layer surface refused its hidden size: {error}");
+                }
+            }
+        }
         if size(&self.core) != before {
             self.presented = None;
         }
@@ -682,6 +701,69 @@ impl<S: 'static> LayerHost<S> {
         }
     }
 
+    /// The view went out of sight: gives back what a window out of sight does (`window::rest`), and
+    /// the window-sized drawables too. The swapchain becomes 1×1 and one 1×1 frame of the clear
+    /// colour is presented, so the layer lets go of the last full-size drawable it shows. A host
+    /// kept hidden then holds its runtime and pipelines, but no texture the size of the view.
+    /// `show` configures the full size again; its first frame makes what it draws into. Without
+    /// an attached surface there is nothing the size of the view to give back.
+    pub fn hide(&mut self) {
+        if self.hidden.is_some() {
+            return;
+        }
+        let Some(attached) = self.core.surface.as_mut() else { return };
+        self.hidden = Some((attached.config.width, attached.config.height));
+        self.presented = None;
+        let rt = self.rt.core_mut();
+        rt.rest();
+        self.core.renderer.give_back(true, &mut rt.text.atlas.resident_caches, &rt.images);
+        attached.config.width = 1;
+        attached.config.height = 1;
+        if let Err(error) = crate::window::configure(&attached.surface, &self.core.gpu, &attached.config) {
+            eprintln!("rune: embedded layer surface refused its hidden size: {error}");
+            return;
+        }
+        if let wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) = attached.surface.get_current_texture() {
+            let view = f.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.core.renderer.format()), ..Default::default() });
+            let [r, g, b, a] = self.rt.clear_color().map(f64::from);
+            let mut encoder = self.core.gpu.device.create_command_encoder(&Default::default());
+            drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hidden"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            }));
+            self.core.gpu.queue.submit([encoder.finish()]);
+            self.core.gpu.queue.present(f);
+        }
+        // As a window out of sight: an empty submission and a wait land the frees now.
+        self.core.gpu.queue.submit(std::iter::empty());
+        rune_gpu::health::poll(&self.core.gpu.device, wgpu::PollType::wait_indefinitely()).ok();
+        self.core.renderer.trim_uploads();
+    }
+
+    /// Back in sight after `hide`: the swapchain takes the view's size again and the next frame
+    /// draws whatever it shows.
+    pub fn show(&mut self) {
+        let Some((width, height)) = self.hidden.take() else { return };
+        self.presented = None;
+        let Some(attached) = self.core.surface.as_mut() else { return };
+        attached.config.width = width;
+        attached.config.height = height;
+        if let Err(error) = crate::window::configure(&attached.surface, &self.core.gpu, &attached.config) {
+            eprintln!("rune: embedded layer surface refused its shown size: {error}");
+        }
+    }
+
+    /// Whether `hide` let go of the view's textures and `show` has not made them again.
+    pub fn hidden(&self) -> bool {
+        self.hidden.is_some()
+    }
+
     fn frame_inner(&mut self, target: Option<Instant>) -> EmbedFrame {
         #[cfg(target_os = "ios")]
         {
@@ -709,7 +791,7 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
     type Drawable = wgpu::SurfaceTexture;
     type Prepared = PreparedEmbedFrame;
 
-    fn suspended(&self) -> bool { self.core.suspended || self.core.surface.is_none() }
+    fn suspended(&self) -> bool { self.core.suspended || self.core.surface.is_none() || self.hidden.is_some() }
     fn surface_health_mut(&mut self) -> &mut EmbedSurfaceHealth { &mut self.core.surface_health }
     fn renderer_srgb_blend(&self) -> bool { self.core.renderer.srgb_blend() }
     fn rt_srgb_blend(&self) -> bool { self.rt.core().srgb_blend() }
