@@ -477,10 +477,15 @@ impl RuntimeCore {
         }
         if !self.panic_recovery_enabled() {
             let changed = crate::tooling::perf_warn::timed("poll", || app.poll(clock, one));
+            // with `replace_poll_wakes`, this poll's later wakes replace the poll's before
+            self.frame.take_poll_wake(self.replace_poll_wakes, one);
             return Some(self.frame.record_poll(changed));
         }
         match catch_unwind(AssertUnwindSafe(|| crate::tooling::perf_warn::timed("poll", || app.poll(clock, one)))) {
-            Ok(changed) => Some(self.frame.record_poll(changed)),
+            Ok(changed) => {
+                self.frame.take_poll_wake(self.replace_poll_wakes, one);
+                Some(self.frame.record_poll(changed))
+            }
             Err(payload) => {
                 self.handle_caught_panic(app, PanicPhase::Poll, payload);
                 None

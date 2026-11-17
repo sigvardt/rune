@@ -101,6 +101,9 @@ pub struct Tx {
     pub(crate) request_poll: bool,
     /// `Tx::drag_id`.
     pub(crate) drag_id: Option<FileDragId>,
+    /// The later `wakes` a `poll` asked for, set apart (`FrameState::take_poll_wake`): with
+    /// `replace_poll_wakes`, the next poll replaces them.
+    pub(crate) poll_wakes: Vec<std::time::Duration>,
     /// `Tx::drop_point`.
     pub(crate) drop_point: Option<PointerEvent>,
     /// `Tx::drag_paths`.

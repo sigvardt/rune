@@ -128,6 +128,8 @@ pub(crate) struct FrameState {
     #[cfg(debug_assertions)]
     pub(super) live_only_check: bool,
     wake_deadlines: Vec<f64>,
+    /// The deadlines the last `poll` asked for (`take_poll_wake`), among `wake_deadlines`.
+    poll_deadlines: Vec<f64>,
     keyed_wakes: Vec<KeyedWakeDeadline>,
     #[cfg(test)]
     keyed_wake_mutations: u64,
@@ -150,6 +152,7 @@ impl FrameState {
             queue: ActionQueue::default(),
             pending: Tx::default(),
             wake_deadlines: Vec::new(),
+            poll_deadlines: Vec::new(),
             keyed_wakes: Vec::new(),
             #[cfg(test)]
             keyed_wake_mutations: 0,
@@ -372,7 +375,34 @@ impl FrameState {
         self.record_events = record;
     }
 
-    #[inline]
+    /// With `replace_poll_wakes`: `poll` runs again at every frame and asks again for what it
+    /// still waits on, so only its latest asks stand. Kept all, every frame of a burst left its
+    /// poll's wake behind, and a poll that asks every 100 ms woke its host about once a frame.
+    /// Next-frame asks (`ZERO`) stay as they were. The new asks count from the same time as before.
+    pub(in crate::runtime) fn take_poll_wake(&mut self, replace: bool, one: &mut Tx) {
+        if !replace {
+            return;
+        }
+        for old in std::mem::take(&mut self.poll_deadlines) {
+            if let Ok(index) = self.wake_deadlines.binary_search_by(|t| t.total_cmp(&old)) {
+                self.wake_deadlines.remove(index);
+            }
+        }
+        self.pending.poll_wakes.clear();
+        one.poll_wakes.extend(one.wakes.iter().copied().filter(|d| !d.is_zero()));
+        one.wakes.retain(|d| d.is_zero());
+    }
+
+    /// Schedules the later wakes a poll asked for from `now`, keeping note of them
+    /// (`take_poll_wake`).
+    pub(in crate::runtime) fn schedule_poll_wakes_from(&mut self, now: f64, poll: impl IntoIterator<Item = std::time::Duration>) {
+        for delay in poll {
+            let deadline = now + delay.as_secs_f64();
+            insert_unkeyed_wake(&mut self.wake_deadlines, deadline);
+            if !self.poll_deadlines.contains(&deadline) { self.poll_deadlines.push(deadline); }
+        }
+    }
+
     pub(in crate::runtime) fn schedule_wakes_from(&mut self, now: f64, wakes: impl IntoIterator<Item = std::time::Duration>) {
         for delay in wakes {
             insert_unkeyed_wake(&mut self.wake_deadlines, now + delay.as_secs_f64());
@@ -398,6 +428,8 @@ impl FrameState {
         for delay in self.pending.wakes.drain(..) {
             insert_unkeyed_wake(&mut self.wake_deadlines, now + delay.as_secs_f64());
         }
+        let poll = std::mem::take(&mut self.pending.poll_wakes);
+        self.schedule_poll_wakes_from(now, poll);
         if let Some(cold) = self.pending.cold.as_deref_mut() {
             for wake in cold.keyed_wakes.drain(..) {
                 apply_keyed_wake(

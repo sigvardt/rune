@@ -350,6 +350,7 @@ pub(super) fn stall_path(action: &Action) -> Option<&str> {
 pub(crate) fn merge(tx: &mut Tx, one: Tx) {
     if let Some(one) = one.cold { tx.cold_mut().merge(*one); }
     tx.wakes.extend(one.wakes);
+    tx.poll_wakes.extend(one.poll_wakes);
     tx.request_poll |= one.request_poll;
     tx.blur |= one.blur;
     tx.commit = tx.commit.merge(one.commit);
