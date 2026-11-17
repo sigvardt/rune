@@ -56,6 +56,7 @@ pub(crate) struct RuntimeConfig<S: 'static> {
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
     pub(crate) srgb_blend: bool,
+    pub(crate) replace_poll_wakes: bool,
     pub(crate) font_smoothing: crate::FontSmoothing,
     pub(crate) respect_user_font_smoothing: bool,
     pub(crate) emoji_family: Option<String>,
@@ -108,6 +109,7 @@ impl<S: 'static> Clone for RuntimeConfig<S> {
             media_keys: self.media_keys,
             tab_visits_controls: self.tab_visits_controls,
             srgb_blend: self.srgb_blend,
+            replace_poll_wakes: self.replace_poll_wakes,
             font_smoothing: self.font_smoothing,
             respect_user_font_smoothing: self.respect_user_font_smoothing,
             emoji_family: self.emoji_family.clone(),
@@ -146,6 +148,7 @@ impl<S: 'static> Default for RuntimeConfig<S> {
             media_keys: false,
             tab_visits_controls: false,
             srgb_blend: true,
+            replace_poll_wakes: false,
             font_smoothing: crate::FontSmoothing::default(),
             respect_user_font_smoothing: true,
             emoji_family: None,
@@ -172,6 +175,7 @@ pub(crate) struct CoreConfig {
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
     pub(crate) srgb_blend: bool,
+    pub(crate) replace_poll_wakes: bool,
     pub(crate) font_smoothing: crate::FontSmoothing,
     pub(crate) respect_user_font_smoothing: bool,
     pub(crate) emoji_family: Option<String>,
@@ -195,6 +199,7 @@ impl crate::runtime::RuntimeCore {
             media_keys,
             tab_visits_controls,
             srgb_blend,
+            replace_poll_wakes,
             font_smoothing,
             respect_user_font_smoothing,
             emoji_family,
@@ -215,6 +220,7 @@ impl crate::runtime::RuntimeCore {
         self.set_media_keys(media_keys);
         self.set_tab_visits_controls(tab_visits_controls);
         self.set_srgb_blend(srgb_blend);
+        self.replace_poll_wakes = replace_poll_wakes;
         self.set_respect_user_font_smoothing(respect_user_font_smoothing);
         self.set_font_smoothing(font_smoothing);
         if let Some(emoji) = emoji_family {
@@ -263,6 +269,7 @@ impl<S: 'static> Runtime<S> {
             media_keys,
             tab_visits_controls,
             srgb_blend,
+            replace_poll_wakes,
             font_smoothing,
             respect_user_font_smoothing,
             emoji_family,
@@ -301,6 +308,7 @@ impl<S: 'static> Runtime<S> {
             media_keys,
             tab_visits_controls,
             srgb_blend,
+            replace_poll_wakes,
             font_smoothing,
             respect_user_font_smoothing,
             emoji_family,
