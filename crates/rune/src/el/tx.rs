@@ -87,6 +87,9 @@ pub struct Tx {
     /// `Tx::request_poll`: asks for another `poll` round in this frame (or a wake on the next
     /// turn when called outside a frame, such as from `AppHandle::update`).
     pub(crate) request_poll: bool,
+    /// The later `wakes` a `poll` asked for, set apart (`Runtime::take_poll_wake`): the next poll
+    /// replaces them.
+    pub(crate) poll_wakes: Vec<std::time::Duration>,
     /// `Tx::drop_point`.
     pub(crate) drop_point: Option<PointerEvent>,
     /// `Tx::drag_paths`.

@@ -270,6 +270,7 @@ pub(crate) fn merge(tx: &mut Tx, one: Tx) {
     if let Some(one) = one.cold { tx.cold_mut().merge(*one); }
     tx.wakes.extend(one.wakes);
     tx.request_poll |= one.request_poll;
+    tx.poll_wakes.extend(one.poll_wakes);
     tx.blur |= one.blur;
     tx.commit = tx.commit.merge(one.commit);
     tx.follow_edge |= one.follow_edge;
