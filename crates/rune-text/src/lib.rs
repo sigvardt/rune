@@ -216,6 +216,7 @@ pub use layout::pill_chips::pill_chips_with_images_in_lines;
 #[doc(hidden)]
 pub use layout::pretty::pretty_wrap;
 pub use layout::pretty::set_pretty_wrap;
+pub use layout::shape::set_core_text_breaks;
 pub use layout::rich::DEFAULT_MONO_TAB_COLUMNS;
 pub use layout::rich::RichLayoutOptions;
 #[doc(hidden)]
@@ -423,6 +424,8 @@ pub struct TextSystem {
     faces_taken: usize,
     pub sans: String,
     pub mono: String,
+    /// Lines break as Core Text breaks them ([`set_core_text_breaks`] when this was made).
+    pub(crate) core_text_breaks: bool,
     symbol_families: Vec<&'static str>,
     /// The colour emoji family among `symbol_families`.
     emoji: Option<&'static str>,

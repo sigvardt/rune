@@ -25,6 +25,32 @@ use super::{hash, inline_fit, justify, line_break};
 /// better; this is the one place to change.
 const LINE_BREAK: parley::LineBreak = parley::LineBreak::Strict;
 
+/// Whether text systems made from now on break lines as Core Text does ([`crate::set_core_text_breaks`]).
+static CORE_TEXT_BREAKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Lines break as Core Text (AppKit, UIKit, SwiftUI) breaks them instead of as Chromium does, in
+/// every text system made after this call: the Unicode line-break rules unchanged (a break after
+/// "/" before a letter, none after "-" before a digit, so a path or a link wraps at its slashes
+/// and an ID with hyphens stays whole), and a word too long for any line broken inside it, on a
+/// line of its own, as Core Text does. For an app that sits beside native views and must wrap as
+/// they do; call it before the first text is laid out.
+pub fn set_core_text_breaks(on: bool) {
+    CORE_TEXT_BREAKS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Core Text's breaks where they part from UAX #14's: a slash before a digit is a break when it
+/// is not inside a number ("join/" | "19%3a…", but "1/2" whole), where UAX #14's LB25 keeps
+/// "SY × NU" (measured against `CTTypesetterSuggestLineBreak`).
+static CORE_TEXT_LINE_BREAK_OVERRIDE: &parley::LineBreakOverrideFn = &(core_text_override as fn(parley::LineBreakContext) -> Option<bool>);
+
+fn core_text_override(cx: parley::LineBreakContext) -> Option<bool> {
+    (cx.before == '/' && cx.after.is_ascii_digit() && !cx.before_before.is_some_and(|c| c.is_ascii_digit())).then_some(true)
+}
+
+pub(crate) fn core_text_breaks_now() -> bool {
+    CORE_TEXT_BREAKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The family every stack ends in: in a browser, the face the page draws (`platform_face`).
 #[cfg(target_arch = "wasm32")]
 const PLATFORM_FAMILY: &[&str] = crate::fonts::platform_face::FAMILY;
@@ -110,6 +136,8 @@ impl TextSystem {
                 hash::byte_ordered(hash::directed(k, base), byte_order)
             });
             let sk = if fit { sk ^ justify::KEY } else { sk };
+            // Core Text's breaks shape with another override and overflow-wrap, so they key apart.
+            let sk = if self.core_text_breaks { sk ^ 0x6334_6272_6561_6b01 } else { sk };
             let k = hash::mix_line_layouts(hash::mix_code_block(hash::break_key(sk, max_width, align, has_indented_blocks.then_some(blocks), text_indent, hanging_indent), spec.code_block, has_indented_blocks.then_some(blocks)), spec.line_layouts) ^ if pretty { 0x7072_6574_7479_0001 } else { 0 };
             (sk, k)
         } else {
@@ -472,14 +500,16 @@ impl TextSystem {
         let span_ls = super::shape_styles::SpanLetterSpacings::new(&resolved_styles.letter_spacings, style.tracking, |at| given_map.get(at).unwrap_or(base_spacing));
         // `exact` overrides the predicted spacing with each run's own, by byte range.
         type Spacings = [(std::ops::Range<usize>, f32)];
+        let core_text = self.core_text_breaks;
         let build = |lcx: &mut LayoutContext<Ink>, fcx: &mut FontContext, exact: &Spacings, widen: &Spacings, weights: &Spacings, fits: &Spacings, bold: &[(std::ops::Range<usize>, u32)]| {
             let mut b = lcx.ranged_builder(fcx, text, scale, true);
             b.set_base_direction(base);
             // Lines break where Chromium breaks them: after every run of spaces, even before a
             // closing bracket or comma (UAX #14 LB13 forbids that), and by Blink's ASCII pair
-            // table elsewhere, so "number }" wraps before "}" rather than before "number".
+            // table elsewhere, so "number }" wraps before "}" rather than before "number". Where
+            // they break as Core Text does, by UAX #14 itself (`set_core_text_breaks`).
             if !no_wrap_analysis {
-                b.set_line_break_override(Some(parley::CHROMIUM_LINE_BREAK_OVERRIDE));
+                b.set_line_break_override(Some(if core_text { CORE_TEXT_LINE_BREAK_OVERRIDE } else { parley::CHROMIUM_LINE_BREAK_OVERRIDE }));
             }
             b.push_default(FontFamily::from(sans.as_slice()));
             b.push_default(StyleProperty::Locale(language));
@@ -511,6 +541,9 @@ impl TextSystem {
             b.push_default(StyleProperty::LineBreak(LINE_BREAK));
             if wrap_anywhere {
                 b.push_default(StyleProperty::OverflowWrap(parley::OverflowWrap::Anywhere));
+            } else if core_text {
+                // a word longer than a line breaks inside it, on a line of its own
+                b.push_default(StyleProperty::OverflowWrap(parley::OverflowWrap::BreakWord));
             }
             // Parley lags `TextWrapMode` by one atom when checking soft/emergency break
             // opportunities before the next atom: marking `start..last_grapheme_start` as
