@@ -98,3 +98,21 @@ fn symbol_resolves_without_last_resort_beside_uncovered_char() {
     let mixed = fallback_family_files(&['\u{0378}', '\u{FDD0}', '⏵'], None);
     assert_eq!(mixed, symbol, "uncovered chars must not add files beside a real fallback symbol");
 }
+
+/// San Francisco's hidden families resolve to files named after the system UI font's own file
+/// (`SFNS` on macOS, `SFUI` on iOS), whichever prefix names them.
+#[test]
+fn san_francisco_files_follow_the_ui_font() {
+    // SAFETY: the system UI font, read for its file only.
+    let ui = unsafe { CTFont::new_ui_font_for_language(CTFontUIFontType::System, 0.0, None) };
+    // SAFETY: `f` is a live `CTFont` from above and `kCTFontURLAttribute` is CoreText's constant URL attribute key.
+    let file = ui.and_then(|f| path_of(unsafe { f.attribute(kCTFontURLAttribute) })).expect("the UI font's file");
+    let own = file.file_stem().and_then(|s| s.to_str()).expect("a file name").to_owned();
+    let system = family_paths("System Font");
+    assert_eq!(system.first(), Some(&file), "System Font is the UI font's own file");
+    for name in [".SF NS Mono", ".SF UI Mono"] {
+        let mono = family_paths(name);
+        assert!(!mono.is_empty(), "{name} finds a file");
+        assert!(mono.iter().all(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!("{own}Mono")))), "{name}: {mono:?}");
+    }
+}

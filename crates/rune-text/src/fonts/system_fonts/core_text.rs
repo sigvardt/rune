@@ -127,15 +127,20 @@ pub(super) fn family_files(names: &[&str]) -> Vec<PathBuf> {
 }
 
 /// Every face file of family `name`, as CoreText matches the family name. San Francisco's
-/// families (`.SF NS`, `.SF NS Mono`) are hidden from CoreText's lists: their files sit beside
-/// the system UI font's, by name (`SFNS.ttf`, `SFNSMono.ttf`, `SFNSItalic.ttf`).
+/// families (`.SF NS`, `.SF NS Mono` on macOS, `.SF UI`, `.SF UI Mono` on iOS) are hidden from
+/// CoreText's lists: their files sit beside the system UI font's, named after its own file
+/// (`SFNS.ttf`, `SFNSMono.ttf`, `SFNSItalic.ttf` on macOS; `SFUI.ttf`, `SFUIMono.ttf`,
+/// `SFUIItalic.ttf` on iOS, where `SFNS.ttf` does not exist and the system font fell back to
+/// whatever covered the text).
 fn family_paths(name: &str) -> Vec<PathBuf> {
-    if let Some(rest) = name.strip_prefix(".SF NS").or(if name == "System Font" { Some("") } else { None }) {
-        let stem = format!("SFNS{}", rest.replace(' ', ""));
+    let rest = name.strip_prefix(".SF NS").or_else(|| name.strip_prefix(".SF UI")).or(if name == "System Font" { Some("") } else { None });
+    if let Some(rest) = rest {
         // SAFETY: the system UI font, read for its file only.
         let ui = unsafe { CTFont::new_ui_font_for_language(CTFontUIFontType::System, 0.0, None) };
         // SAFETY: `f` is a live `CTFont` from above and `kCTFontURLAttribute` is CoreText's constant URL attribute key.
-        let Some(dir) = ui.and_then(|f| path_of(unsafe { f.attribute(kCTFontURLAttribute) })).and_then(|p| p.parent().map(PathBuf::from)) else { return Vec::new() };
+        let Some(file) = ui.and_then(|f| path_of(unsafe { f.attribute(kCTFontURLAttribute) })) else { return Vec::new() };
+        let (Some(dir), Some(own)) = (file.parent(), file.file_stem().and_then(|s| s.to_str())) else { return Vec::new() };
+        let stem = format!("{own}{}", rest.replace(' ', ""));
         return [format!("{stem}.ttf"), format!("{stem}Italic.ttf")].into_iter().map(|f| dir.join(f)).filter(|p| p.exists()).collect();
     }
     // SAFETY: CoreText descriptors built from and read for their attributes only.
