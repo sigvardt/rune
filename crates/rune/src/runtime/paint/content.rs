@@ -978,12 +978,14 @@ impl RuntimeCore {
                 None
             };
             if let Some(cc) = caret_color {
+                // a sized caret (`El::caret_size`) is rounded at its ends, as UIKit's
+                let sized = n.input.as_ref().is_some_and(|inp| inp.caret_size.is_some());
                 for c in caret.into_iter().chain(extra_carets) {
                     if c[2] > 0.0 && c[3] > 0.0
                         && c[0] + c[2] > clip[0] && c[0] < clip[2]
                         && c[1] + c[3] > clip[1] && c[1] < clip[3]
                     {
-                        self.instances.push(rect_inst(c, cc, 0.0, clip, fade));
+                        self.instances.push(rect_inst(c, cc, if sized { c[2] / 2.0 } else { 0.0 }, clip, fade));
                     }
                 }
             }

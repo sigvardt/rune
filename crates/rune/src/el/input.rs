@@ -174,6 +174,9 @@ pub struct InputSpec {
     pub(crate) caret_inked: bool,
     pub(crate) selection_inked: bool,
     pub(crate) model_flags: InputModelFlags,
+    /// [`El::caret_size`]: the caret's width and height in points, a bar rounded at its ends and
+    /// centred on its line, as UIKit draws it; else 1.5 wide and 0.8 of the line tall.
+    pub(crate) caret_size: Option<(f32, f32)>,
     pub(crate) revealed_override: Option<bool>,
     pub(crate) line_home_end_override: Option<bool>,
     pub(crate) decorations: Vec<Span>,
@@ -261,6 +264,7 @@ pub fn text_input(edit: &TextEdit, style: TextStyle) -> El {
         caret_inked: false,
         selection_inked: false,
         model_flags,
+        caret_size: None,
         revealed_override: None,
         line_home_end_override: None,
         decorations: Vec::new(),
