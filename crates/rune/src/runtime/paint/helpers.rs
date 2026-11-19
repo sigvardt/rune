@@ -482,7 +482,16 @@ pub(in crate::runtime) fn input_caret(n: &Node, r: [f32; 4], scale: f32, s: f32,
         }
         (None, _) => [cx / s, cy / s, 2.0 * scale, h / s],
     };
-    Some((caret_rect, area))
+    Some((sized_caret(caret_rect, input.caret_size, scale, s), area))
+}
+
+/// `El::caret_size`: the painted caret `width` by `height` points, at the default bar's place
+/// along the line and on its centre, as UIKit draws a text view's; without it, `rect` itself.
+pub(in crate::runtime) fn sized_caret(rect: [f32; 4], size: Option<(f32, f32)>, scale: f32, s: f32) -> [f32; 4] {
+    let Some((wide, tall)) = size else { return rect };
+    let w = if (scale - 1.0).abs() <= 1e-5 { (wide * s).round().max(1.0) } else { (wide * s * scale).max(1.0) };
+    let t = tall * s * scale;
+    [rect[0], rect[1] + (rect[3] - t) / 2.0, w, t]
 }
 
 /// `input_caret` for a field the app lays out (`El::text_geometry`): the caret and the input

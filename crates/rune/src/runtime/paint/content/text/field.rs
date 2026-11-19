@@ -355,7 +355,7 @@ impl RuntimeCore {
             self.paint.extra_carets_scratch.clear();
             return;
         }
-        let (c, target, allow_blink, style) = {
+        let (c, target, allow_blink, style, sized) = {
             let n = &self.tree.nodes[i];
             let Some(spec) = &n.text else {
                 self.paint.extra_carets_scratch.clear();
@@ -367,6 +367,7 @@ impl RuntimeCore {
                     crate::runtime::selection::blink::CaretFingerprint::for_input(n.id, &inp.edit),
                     inp.caret_blink && !inp.edit.is_composing(),
                     inp.caret_style,
+                    inp.caret_size.is_some(),
                 ),
                 None => {
                     let (byte, aff) = self.caret_browse_collapsed_on(i).unwrap_or((0, parley::Affinity::Downstream));
@@ -375,6 +376,7 @@ impl RuntimeCore {
                         crate::runtime::selection::blink::CaretFingerprint::for_browse(n.id, byte, aff),
                         !spec.flags.has(crate::el::TextFlags::NO_CARET_BLINK),
                         spec.cold.caret_style,
+                        false,
                     )
                 }
             }
@@ -387,7 +389,8 @@ impl RuntimeCore {
         let cc = premul(c, o * blink_alpha, srgb);
         let push = |instances: &mut Vec<Instance>, rect: [f32; 4]| {
             if in_clip(rect) {
-                let radius = helpers::caret_radius_px(rect, tk, s, style);
+                // a sized caret (`El::caret_size`) is rounded at its ends, as UIKit's
+                let radius = if sized { rect[2] / 2.0 } else { helpers::caret_radius_px(rect, tk, s, style) };
                 instances.push(rect_inst(rect, cc, radius, clip, fade));
             }
         };
