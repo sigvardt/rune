@@ -178,6 +178,23 @@ struct LayerHostCore {
 }
 
 impl LayerHostCore {
+    /// The attached swapchain's size in device pixels, `(0, 0)` while detached.
+    fn px_size(&self) -> (u32, u32) {
+        self.surface.as_ref().map_or((0, 0), |a| (a.config.width, a.config.height))
+    }
+
+    /// Configures the attached swapchain at `size` (device pixels); `what` names it in the log.
+    fn configure_px(&mut self, size: (u32, u32), what: &str) -> bool {
+        let Some(attached) = &mut self.surface else { return false };
+        attached.config.width = size.0;
+        attached.config.height = size.1;
+        if let Err(error) = crate::window::configure(&attached.surface, &self.gpu, &attached.config) {
+            eprintln!("rune: embedded layer surface refused its {what} size: {error}");
+            return false;
+        }
+        true
+    }
+
     fn from_gpu_and_surface(
         gpu: Arc<Gpu>,
         surface: wgpu::Surface<'static>,
@@ -652,23 +669,17 @@ impl<S: 'static> LayerHost<S> {
     /// Updates the viewport in points and display scale, reconfiguring the swapchain only when
     /// a surface is attached and its clamped device-pixel dimensions change.
     pub fn resize(&mut self, viewport: (f32, f32), scale: f32) {
-        let size = |core: &LayerHostCore| core.surface.as_ref().map(|a| (a.config.width, a.config.height));
-        let before = size(&self.core);
+        let before = self.core.px_size();
         self.core.resize(self.rt.core_mut(), viewport, scale);
         // Hidden, the swapchain stays 1×1; `show` configures the size this resize remembered.
-        if let Some(shown) = self.hidden.as_mut()
-            && let Some(attached) = self.core.surface.as_mut()
-        {
-            *shown = (attached.config.width, attached.config.height);
-            if *shown != (1, 1) {
-                attached.config.width = 1;
-                attached.config.height = 1;
-                if let Err(error) = crate::window::configure(&attached.surface, &self.core.gpu, &attached.config) {
-                    eprintln!("rune: embedded layer surface refused its hidden size: {error}");
-                }
+        if let Some(shown) = self.hidden.as_mut() {
+            let size = self.core.px_size();
+            if size != (1, 1) && size != (0, 0) {
+                *shown = size;
+                self.core.configure_px((1, 1), "hidden");
             }
         }
-        if size(&self.core) != before {
+        if self.core.px_size() != before {
             self.presented = None;
         }
     }
@@ -711,18 +722,15 @@ impl<S: 'static> LayerHost<S> {
         if self.hidden.is_some() {
             return;
         }
-        let Some(attached) = self.core.surface.as_mut() else { return };
-        self.hidden = Some((attached.config.width, attached.config.height));
+        self.hidden = Some(self.core.px_size());
         self.presented = None;
         let rt = self.rt.core_mut();
         rt.rest();
         self.core.renderer.give_back(true, &mut rt.text.atlas.resident_caches, &rt.images);
-        attached.config.width = 1;
-        attached.config.height = 1;
-        if let Err(error) = crate::window::configure(&attached.surface, &self.core.gpu, &attached.config) {
-            eprintln!("rune: embedded layer surface refused its hidden size: {error}");
+        if !self.core.configure_px((1, 1), "hidden") {
             return;
         }
+        let Some(attached) = self.core.surface.as_ref() else { return };
         if let wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) = attached.surface.get_current_texture() {
             let view = f.texture.create_view(&wgpu::TextureViewDescriptor { format: Some(self.core.renderer.format()), ..Default::default() });
             let [r, g, b, a] = self.rt.clear_color().map(f64::from);
@@ -751,14 +759,11 @@ impl<S: 'static> LayerHost<S> {
     /// Back in sight after `hide`: the swapchain takes the view's size again and the next frame
     /// draws whatever it shows.
     pub fn show(&mut self) {
-        let Some((width, height)) = self.hidden.take() else { return };
-        self.presented = None;
-        let Some(attached) = self.core.surface.as_mut() else { return };
-        attached.config.width = width;
-        attached.config.height = height;
-        if let Err(error) = crate::window::configure(&attached.surface, &self.core.gpu, &attached.config) {
-            eprintln!("rune: embedded layer surface refused its shown size: {error}");
+        let Some(size) = self.hidden.take() else { return };
+        if size != (0, 0) {
+            self.core.configure_px(size, "shown");
         }
+        self.presented = None;
     }
 
     /// Whether `hide` let go of the view's textures and `show` has not made them again.
@@ -842,7 +847,7 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
     }
 
     fn frame_unchanged(&mut self) -> bool {
-        let Some(attached) = &self.core.surface else { return false };
+        let Some(attached) = self.core.surface.as_ref() else { return false };
         self.presented.as_ref().is_some_and(|p| p.same_core(self.rt.core(), &attached.config))
     }
 
@@ -852,9 +857,8 @@ impl<S: 'static> EmbedSurface for LayerHost<S> {
 
     fn record_presented(&mut self) {
         let composed = self.compositor.as_ref().is_some_and(|c| c.draws_own());
-        if let Some(attached) = &self.core.surface {
-            crate::window::Presented::record_core(&mut self.presented, self.rt.core(), &attached.config, composed);
-        }
+        let Some(attached) = self.core.surface.as_ref() else { self.presented = None; return };
+        crate::window::Presented::record_core(&mut self.presented, self.rt.core(), &attached.config, composed);
     }
 
     fn forget_presented(&mut self) {

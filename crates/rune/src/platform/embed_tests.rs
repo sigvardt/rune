@@ -191,3 +191,71 @@ fn layer_host_configured_and_detach_reattach_preserve_state_and_blend_mode() {
     drop(layer1);
 }
 
+#[test]
+fn layer_host_takes_no_drawable_for_an_unchanged_frame() {
+    // SAFETY: `CAMetalLayer` is a QuartzCore class whose `+new` returns a retained instance.
+    let layer: Retained<AnyObject> = unsafe { msg_send![AnyClass::get(c"CAMetalLayer").expect("QuartzCore"), new] };
+    let view = |s: &u32, _: &mut Cx<u32>| -> El { col().size(120.0, 80.0).child(col().size(10.0 + *s as f32, 20.0).fill(crate::Color::WHITE)) };
+    let spec = AppSpec::new("embed-unchanged", (120.0, 80.0), || 0u32, view);
+    // SAFETY: `layer` is a valid retained `CAMetalLayer` owned by this test and outlives `host` (dropped before `layer`).
+    let host = unsafe {
+        LayerHost::from_core_animation_layer(
+            Retained::as_ptr(&layer) as *mut std::ffi::c_void,
+            &spec,
+            0u32,
+            (120.0, 80.0),
+            2.0,
+            true,
+            Arc::new(|| {}),
+        )
+    };
+    let Ok(mut host) = host else { return };
+    // the first frame draws, and settles within a few
+    assert!(host.frame().drew);
+    for _ in 0..8 {
+        if !host.frame().animating { break; }
+    }
+    let rest = host.frame();
+    assert!(!rest.drew, "the same frame again took a drawable");
+    assert!(!rest.animating);
+    // a change draws again
+    host.runtime_mut().update_if(|s, tx| { *s += 5; tx.instant(); true });
+    assert!(host.frame().drew, "a changed frame did not draw");
+    // a resize and an explicit redraw draw
+    let _ = host.frame();
+    host.resize((140.0, 80.0), 2.0);
+    assert!(host.frame().drew, "a resized surface did not draw");
+    let _ = host.frame();
+    host.redraw();
+    assert!(host.frame().drew, "redraw did not draw");
+}
+
+#[test]
+fn layer_host_hidden_draws_nothing_and_shows_at_full_size() {
+    // SAFETY: `CAMetalLayer` is a QuartzCore class whose `+new` returns a retained instance.
+    let layer: Retained<AnyObject> = unsafe { msg_send![AnyClass::get(c"CAMetalLayer").expect("QuartzCore"), new] };
+    let view = |_: &(), _: &mut Cx<()>| -> El { col().size(120.0, 80.0).fill(crate::Color::WHITE) };
+    let spec = AppSpec::new("embed-hidden", (120.0, 80.0), || (), view);
+    // SAFETY: `layer` is a valid retained `CAMetalLayer` owned by this test and outlives `host` (dropped before `layer`).
+    let host = unsafe {
+        LayerHost::from_core_animation_layer(Retained::as_ptr(&layer) as *mut std::ffi::c_void, &spec, (), (120.0, 80.0), 2.0, true, Arc::new(|| {}))
+    };
+    let Ok(mut host) = host else { return };
+    let drawable_size = || -> (f64, f64) {
+        // SAFETY: `layer` is a live `CAMetalLayer`; `drawableSize` returns a `CGSize` by value.
+        let size: objc2_core_foundation::CGSize = unsafe { msg_send![&*layer, drawableSize] };
+        (size.width, size.height)
+    };
+    assert!(host.frame().drew);
+    host.hide();
+    assert!(host.hidden());
+    assert_eq!(drawable_size(), (1.0, 1.0), "the hidden swapchain kept its size");
+    assert!(!host.frame().drew, "a hidden host drew");
+    // a resize while hidden waits for the show
+    host.resize((140.0, 80.0), 2.0);
+    assert_eq!(drawable_size(), (1.0, 1.0));
+    host.show();
+    assert!(!host.hidden());
+    assert_eq!(drawable_size(), (280.0, 160.0), "the shown swapchain is not the view's size");
+    assert!(host.frame().drew, "the first frame after show did not draw");
+}
