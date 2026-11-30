@@ -111,6 +111,31 @@ fn a_pan_reports_where_it_rests_once_and_a_tap_nothing() {
     assert_eq!(rt.state.len(), 1, "a tap reports nothing");
 }
 
+/// A host that draws only while the runtime asks still hears where a pan came to rest.
+#[test]
+fn a_rest_asks_for_the_frame_that_reports_it() {
+    fn view(_: &Vec<f32>, _: &mut Cx<Vec<f32>>) -> El {
+        crate::col().size(200.0, 200.0).child(crate::col().key("wheel").w_full().h(200.0).scroll(crate::ScrollSpec { stick_bottom: false })
+            .scroll_snap(40.0).on_scroll_rest(|s: &mut Vec<f32>, at| s.push(at))
+            .children((0..50).map(|i| crate::el().key(format!("r{i}")).w_full().h(40.0))))
+    }
+    let mut rt = Runtime::new(Vec::new(), view, (200.0, 200.0), Env::default());
+    rt.frame(0.0);
+    rt.touch(1, crate::TouchPhase::Started, 100.0, 150.0, 0.0);
+    for i in 1..=6 {
+        rt.touch(1, crate::TouchPhase::Moved, 100.0, 150.0 - 8.0 * i as f32, f64::from(i) / 60.0);
+        rt.frame(1.0 / 60.0);
+    }
+    rt.touch(1, crate::TouchPhase::Ended, 100.0, 100.0, 0.11);
+    let mut frames = 0;
+    while rt.frame(1.0 / 60.0) || frames == 0 {
+        frames += 1;
+        assert!(frames < 2000, "never came to rest");
+    }
+    let id = rt.tree.nodes.iter().find(|n| n.key.as_deref() == Some("wheel")).unwrap().id;
+    assert_eq!(rt.state, vec![rt.scroll.scrolls[&id].offset as f32], "heard before the frames stop");
+}
+
 #[test]
 fn edge_return_is_frame_rate_independent() {
     let one = rebound(-50.0, -400.0, 0.0, 0.5);
