@@ -382,14 +382,18 @@ impl RuntimeCore {
                         let rest = (!moving && std::mem::take(&mut st.touch_moved)).then_some(if horizontal { st.x.offset } else { st.offset });
                         (moving, rest)
                     };
+                    let mut queued = false;
                     if let Some(at) = rest
                         && let Some(&i) = self.tree.node_index.get(&id)
                         && self.tree.nodes[i].handlers.get().is_some_and(|h| h.on_scroll_rest.is_some())
                     {
                         self.frame.queue.push(Action::ScrollRest(self.tree.nodes[i].path.clone(), at as f32));
+                        queued = true;
                     }
                     self.step_touch(TouchEvent::Settled { moving });
-                    active = Some(moving);
+                    // The rest runs in the next frame's handlers: ask for that frame, or a host that draws only while
+                    // asked holds it until the next input (a flicked wheel's month waited for the next tap).
+                    active = Some(moving || queued);
                 }
             }
         }
