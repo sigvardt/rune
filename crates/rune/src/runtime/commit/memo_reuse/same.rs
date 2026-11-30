@@ -341,6 +341,7 @@ fn same_handlers(
         app_drag,
         app_drop,
         on_at_bottom,
+        on_scroll_rest,
         on_growth_settled,
         on_far_from_bottom,
         on_visible_rows,
@@ -421,6 +422,7 @@ fn same_handlers(
         && same_app_drag(&a.app_drag, app_drag)
         && same_app_drop(&a.app_drop, app_drop)
         && opt_rc_eq(&a.on_at_bottom, on_at_bottom)
+        && opt_rc_eq(&a.on_scroll_rest, on_scroll_rest)
         && opt_rc_eq(&a.on_growth_settled, on_growth_settled)
         && match (&a.on_far_from_bottom, on_far_from_bottom) {
             (None, None) => true,

@@ -366,7 +366,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
         on_secondary_press, on_middle_press, on_any_press, on_hover, on_hover_change, on_focus_change,
         on_focus_within_change, hover_delay, hover_tracks_bounds, on_pointer_move, pointer_lock,
         gestures, on_drag, drag_out, drag_threshold, touch_at_once, touch_drag_axis, claims_drag_axis,
-        edge_drags, press_on_down, control_click_presses, on_drag_start, on_drag_end, drop, app_drag, app_drop, on_at_bottom,
+        edge_drags, press_on_down, control_click_presses, on_drag_start, on_drag_end, drop, app_drag, app_drop, on_at_bottom, on_scroll_rest,
         on_growth_settled, on_far_from_bottom, on_visible_rows, on_layout, on_screen_layout,
         on_drawn_layout, on_visible, on_mount, drawn_rect, on_scroll_offset, selection_copy,
         selection_copy_html, virtual_document_copy, on_selection_change, cursor, no_disabled_cursor, press_scale, press_offset, local_only,
@@ -426,6 +426,7 @@ fn same_handlers(a: &crate::cold::Cold<crate::el::Handlers>, b: &crate::cold::Co
         && same_app_drag(&a.app_drag, app_drag)
         && same_app_drop(&a.app_drop, app_drop)
         && a.on_at_bottom.is_some() == on_at_bottom.is_some()
+        && a.on_scroll_rest.is_some() == on_scroll_rest.is_some()
         && a.on_growth_settled.is_some() == on_growth_settled.is_some()
         && match (&a.on_far_from_bottom, on_far_from_bottom) {
             (None, None) => true,

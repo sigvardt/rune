@@ -138,7 +138,7 @@ impl Tx {
     /// cancels) a timer.
     pub(crate) fn has_arming_wakes(&self) -> bool {
         !self.wakes.is_empty()
-            || !self.poll_wakes.is_empty()
+            || self.cold().is_some_and(|cold| !cold.poll_wakes.is_empty())
             || self.cold().is_some_and(|cold| {
                 cold.keyed_wakes
                     .iter()

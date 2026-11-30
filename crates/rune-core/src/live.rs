@@ -411,7 +411,7 @@ pub enum LatchOp {
 
 #[doc(hidden)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Property { Opacity, Offset, Scale, Rotation, Fill, Rect, Blur, Trim, TextColor, Border, Shadow, GradientTop, GradientBottom, RangeValue, IconProgress, WidthFrac, HeightFrac }
+pub enum Property { Opacity, Offset, Scale, Rotation, Fill, Rect, Blur, Trim, TextColor, Border, Shadow, GradientTop, GradientBottom, RangeValue, IconProgress, WidthFrac, HeightFrac, Squash }
 impl Property {
     /// A colour: it moves paint only, never geometry.
     pub fn is_color(self) -> bool {

@@ -222,6 +222,11 @@ impl RuntimeCore {
         let fx_bleed_px = if has_fx { spec.effect_bleed_pt() * s } else { 0.0 };
         let lands = self.motion.flights().iter().any(|f| f.lands(&n.path, n.key.as_deref()));
         let packed_fade = crate::render::pack_fade(fade, clip, clip);
+        // `El::live_squash`: the glyphs as tall as it says, about the text's middle.
+        let squash = if n.live.iter().any(|b| b.property == crate::live::Property::Squash) {
+            self.scene.get(n.id, P_SQUASH).unwrap_or(1.0)
+        } else { 1.0 };
+        let squash_y = (leaf.y0 + leaf.y1) * 0.5;
         for piece in flow.pieces_in(leaf.rows.start, leaf.rows.end) {
             let layout = piece.layout;
             let spans_here = piece.spans(&spec.spans);
@@ -319,7 +324,7 @@ impl RuntimeCore {
                     use std::hash::{Hash, Hasher};
                     let band_key = (vis_lines.start, vis_lines.end);
                     let mut h = rune_motion::Fx::default();
-                    (band_key, [tk, raster, s].map(f32::to_bits)).hash(&mut h);
+                    (band_key, [tk, raster, s, squash].map(f32::to_bits)).hash(&mut h);
                     (premul(color, o, srgb).map(f32::to_bits), color.r.to_bits(), color.g.to_bits(), color.b.to_bits(), srgb, emit_key).hash(&mut h);
                     tabular.map_or(0u64, crate::text::TabularGlyphs::value_id).hash(&mut h);
                     spans.len().hash(&mut h);
@@ -407,7 +412,7 @@ impl RuntimeCore {
                     }
                     let mut g = blend::glyph(q, f, clip, fade);
                     g.params[3] = self.text.coverage_exponent(f);
-                    let g = zoom_glyph(g, origin, r_origin, zoom);
+                    let g = squash_glyph(zoom_glyph(g, origin, r_origin, zoom), squash_y, squash);
                     cull = [cull[0].min(x1), cull[1].min(y1), cull[2].max(x0), cull[3].max(y0)];
                     bounds = [bounds[0].min(x0), bounds[1].min(y0), bounds[2].max(x1), bounds[3].max(y1)];
                     let (page, texels) = (q.atlas_page() as u16, (q.rect[2] * if q.lcd { 3.0 } else { 1.0 } * q.rect[3]) as u32);
@@ -470,7 +475,7 @@ impl RuntimeCore {
                         &mut self.paint.gradient_glyphs,
                         &mut self.images,
                     ) {
-                        self.instances.push(zoom_glyph(inst, origin, r_origin, zoom));
+                        self.instances.push(squash_glyph(zoom_glyph(inst, origin, r_origin, zoom), squash_y, squash));
                         *glyph_count += 1;
                     }
                     continue;
@@ -480,7 +485,7 @@ impl RuntimeCore {
                     f = f.map(|v| v * reveal_a);
                 }
                 self.instances.extend(glyph_or_image(q, &self.text, &mut self.images, f, clip, fade)
-                    .map(|g| zoom_glyph(g, origin, r_origin, zoom)));
+                    .map(|g| squash_glyph(zoom_glyph(g, origin, r_origin, zoom), squash_y, squash)));
                 *glyph_count += 1;
             }
             if let Some(((node, piece_index), layout_id, (key, margin, lead, ltr_unindented, em, emit_key), start)) = quads {

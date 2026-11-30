@@ -111,7 +111,7 @@ pub use scroll::DragAutoScroll;
 pub(crate) use scroll::FadeStyle;
 pub use scroll::ScrollFade;
 pub use scroll::ScrollSpec;
-pub(crate) use scroll::{AtBottomFn, ScrollAxes, ScrollEdges, VisibleRowsFn};
+pub(crate) use scroll::{AtBottomFn, ScrollAxes, ScrollEdges, ScrollRestFn, VisibleRowsFn};
 pub(crate) use selection_scope::{apply_selection_off, selection_off};
 pub use selection_style::{CaretStyle, SelectionStyle};
 pub use shader::ElementShader;
@@ -590,6 +590,15 @@ impl El {
     /// Bind opacity directly to a latest-wins value, without rebuilding or laying out the view.
     pub fn live_opacity(mut self, value: impl Into<crate::live::Binding<f32>>) -> Self {
         self.bind_live(crate::live::Bound::new(value, crate::live::Property::Opacity)); self
+    }
+
+    /// Bind a text's height factor about its middle, its width kept: the text's own glyphs
+    /// draw `value` times as tall and no narrower, as a row on a picker's wheel turned away
+    /// from the eye (`rune::wheel`). Layout, hit testing and the element's fill keep their
+    /// size, and the glyphs keep the masks they were rasterized with, sampled filtered. A glyph
+    /// drawn from its outline (text in a scale's motion) stays upright. 1 (the default) is none.
+    pub fn live_squash(mut self, value: impl Into<crate::live::Binding<f32>>) -> Self {
+        self.bind_live(crate::live::Bound::new(value, crate::live::Property::Squash)); self
     }
 
     /// Bind a subtree's Gaussian blur (sigma in points), optionally smoothed with `Live::smooth`.

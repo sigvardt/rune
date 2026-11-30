@@ -647,6 +647,19 @@ pub(in crate::runtime) fn scale_about(rect: [f32; 4], origin: [f32; 2], r_origin
 
 /// A glyph instance drawn `k` times its rasterized size about `origin`. An alpha glyph keeps
 /// its atlas footprint in `uv.zw`, so the shader samples it filtered.
+/// A glyph instance drawn `k` times as tall about the line `cy` (`El::live_squash`), as wide as
+/// before. An alpha glyph keeps its atlas footprint in `uv.zw`, so the shader samples it
+/// filtered; an outline glyph, whose pen scales evenly, stays as it is.
+pub(in crate::runtime) fn squash_glyph(mut g: Instance, cy: f32, k: f32) -> Instance {
+    if k == 1.0 || (g.params[1] == KIND_GLYPH && g.radii[3] > 0.0) { return g; }
+    if g.params[1] == KIND_GLYPH && g.uv[2] == 0.0 {
+        (g.uv[2], g.uv[3]) = (g.rect[2] * if g.radii[0] > 0.5 { 3.0 } else { 1.0 }, g.rect[3]);
+    }
+    g.rect[1] = cy + (g.rect[1] - cy) * k;
+    g.rect[3] *= k;
+    g
+}
+
 pub(in crate::runtime) fn zoom_glyph(mut g: Instance, origin: [f32; 2], r_origin: [f32; 2], k: f32) -> Instance {
     if k == 1.0 && origin == r_origin { return g; }
     if g.params[1] == KIND_GLYPH && g.radii[3] > 0.0 {

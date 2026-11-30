@@ -110,6 +110,10 @@ pub(super) struct Finger {
     /// The newest move's own speed, which the next move weighs against its own.
     pub(super) segment: Option<f32>,
     pub(super) mode: Mode,
+    /// The travel along the pan's axis that crossing the slop took, which the viewport never
+    /// follows: it moves from where the pan began, as UIScrollView's and Android's do, rather
+    /// than jumping to the finger (a short fling turned a wheel a row further than UIKit's).
+    pub(super) slop: f32,
 }
 
 /// Which two-finger gesture channels have a live, allowed handler under the initial midpoint.
@@ -346,7 +350,7 @@ pub(super) fn step_touch(state: &mut TouchState, input: TouchInput) -> Effects<T
     match (*state, input) {
         (TouchState::Idle, TouchInput::StartSingle { id, pos, time, mode }) => {
             let vel = crate::runtime::scroll_trackpad::VelocityTrack::new(time, 0.0);
-            *state = TouchState::Single(Finger { id, origin: pos, pos, at: time, vel, velocity: 0.0, segment: None, mode });
+            *state = TouchState::Single(Finger { id, origin: pos, pos, at: time, vel, velocity: 0.0, segment: None, mode, slop: 0.0 });
             Effects::none()
         }
         (TouchState::Single(f), TouchInput::SecondDown { id, pos, targets })
@@ -489,6 +493,9 @@ fn step_single_move(
                 }
             };
         }
+        if let Mode::Pan { horizontal, .. } = f.mode {
+            f.slop = if horizontal { dx } else { dy } * TOUCH_SLOP / dx.hypot(dy);
+        }
         effects.push(TouchEffect::CancelHold);
     }
     let horizontal = f.mode.horizontal();
@@ -508,7 +515,7 @@ fn step_single_move(
         f.at = time;
     }
     match f.mode {
-        Mode::Pan { scroll, .. } => effects.push(TouchEffect::PanMove { scroll, along }),
+        Mode::Pan { scroll, .. } => effects.push(TouchEffect::PanMove { scroll, along: along - f.slop }),
         Mode::Drag => effects.push(TouchEffect::PointerMove(pos)),
         Mode::Edge { node, edge } => effects.push(TouchEffect::EdgeDrag {
             node,
@@ -532,6 +539,13 @@ fn step_single_end(
     let mut effects = Effects::none();
     effects.push(TouchEffect::CancelHold);
     let pan = matches!(f.mode, Mode::Pan { .. });
+    // The lift's own place counts, as UIKit's pan counts it: it lies a few points past the
+    // last move of a fling, which the viewport would otherwise never follow.
+    if let Mode::Pan { scroll, horizontal } = f.mode && !cancelled {
+        let along = if horizontal { pos.0 - f.origin.0 } else { pos.1 - f.origin.1 };
+        let last = if horizontal { f.pos.0 - f.origin.0 } else { f.pos.1 - f.origin.1 };
+        if along != last { effects.push(TouchEffect::PanMove { scroll, along: along - f.slop }); }
+    }
     let velocity = if pan && !cancelled && time - f.at < FLING_HOLD { f.velocity } else { 0.0 };
     effects.push(TouchEffect::EndScroll { scroll: f.mode.scroll(), velocity });
     if let Mode::Edge { node, edge } = f.mode {

@@ -237,6 +237,12 @@ pub(in crate::runtime) struct Touch {
 }
 
 impl Touch {
+    /// The finger is panning viewport `id`: a press that landed outside it (plain words over a
+    /// row beneath) is cancelled with the pan, the same as a press inside it.
+    pub(super) fn panning(&self, id: NodeId) -> bool {
+        self.state.single().is_some_and(|f| matches!(f.mode, Mode::Pan { scroll, .. } if scroll == id))
+    }
+
     /// Next wake deadline on the runtime clock for an armed touch hold, or `None` when idle.
     #[inline]
     pub(in crate::runtime) fn hold_deadline(&self) -> Option<f64> {
@@ -435,7 +441,10 @@ impl RuntimeCore {
                 }
                 TouchEffect::ClearTitlebar => self.host.titlebar.clear(),
                 TouchEffect::BeginPan { origin, horizontal, vertical } => {
+                    // A finger that pans the page, or drags over text with nothing to scroll,
+                    // drops the text selection its press began.
                     let _ = self.touch_scroll_pan(origin.0, origin.1, horizontal, vertical);
+                    self.drop_press_selection();
                 }
                 TouchEffect::PanMove { scroll, along } => self.touch_scroll_move(scroll, along),
                 TouchEffect::EndScroll { scroll, velocity } => self.touch_scroll_end(scroll, velocity),
@@ -746,8 +755,9 @@ mod modality_tests;
 
 #[cfg(test)]
 impl<S: 'static> Runtime<S> {
-    /// The speed the held finger would throw with, for the release-speed tests.
+    /// The speed the held finger would throw with if it lifted at its last move, for the
+    /// release-speed tests.
     fn throw_velocity(&self) -> f32 {
-        self.pointer.touch.single().map(|f| f.velocity).unwrap_or(0.0)
+        self.pointer.touch.state.single().map(|f| f.velocity).unwrap_or(0.0)
     }
 }

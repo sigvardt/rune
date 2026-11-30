@@ -193,8 +193,8 @@ impl RuntimeCore {
         if !tx.wakes.is_empty() {
             self.frame.schedule_wakes_from(now, tx.wakes.drain(..));
         }
-        if !tx.poll_wakes.is_empty() {
-            self.frame.schedule_poll_wakes_from(now, tx.poll_wakes.drain(..));
+        if let Some(cold) = tx.cold.as_deref_mut() && !cold.poll_wakes.is_empty() {
+            self.frame.schedule_poll_wakes_from(now, cold.poll_wakes.drain(..));
         }
         if let Some(cold) = tx.cold.as_deref_mut() && !cold.keyed_wakes.is_empty() {
             self.frame.schedule_keyed_wakes_from(now, cold.keyed_wakes.drain(..));

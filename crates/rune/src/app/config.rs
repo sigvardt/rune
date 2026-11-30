@@ -56,6 +56,7 @@ pub(crate) struct RuntimeConfig<S: 'static> {
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
     pub(crate) srgb_blend: bool,
+    /// `App::replace_poll_wakes`: copied into the runtime before its first poll.
     pub(crate) replace_poll_wakes: bool,
     pub(crate) font_smoothing: crate::FontSmoothing,
     pub(crate) respect_user_font_smoothing: bool,
@@ -175,6 +176,7 @@ pub(crate) struct CoreConfig {
     pub(crate) media_keys: bool,
     pub(crate) tab_visits_controls: bool,
     pub(crate) srgb_blend: bool,
+    /// `App::replace_poll_wakes`: copied into the runtime before its first poll.
     pub(crate) replace_poll_wakes: bool,
     pub(crate) font_smoothing: crate::FontSmoothing,
     pub(crate) respect_user_font_smoothing: bool,

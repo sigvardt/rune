@@ -143,6 +143,9 @@ tx_cold_fields! {
     /// any of them.
     struct TxCold {
         extend {
+            /// The later `wakes` a `poll` asked for, set apart (`FrameState::take_poll_wake`):
+            /// with `replace_poll_wakes`, the next poll replaces them. Cold, so `Tx` keeps its size.
+            poll_wakes: Vec<std::time::Duration>,
             /// Rows to reveal or centre (`Tx::scroll_into_view` and `Tx::scroll_center`).
             scroll_to: Vec<crate::runtime::ScrollReveal>,
             /// Scroll viewports to send to their bottom: (key, animated).

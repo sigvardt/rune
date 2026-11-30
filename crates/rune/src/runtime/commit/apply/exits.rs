@@ -443,6 +443,7 @@ pub(super) fn carry_live_bindings(
                         crate::live::Property::Offset => scene.set(old.id, prop::OFFSET, rune_motion::Vec2::ZERO),
                         crate::live::Property::Scale => scene.set(old.id, prop::SCALE, 1.0),
                         crate::live::Property::Trim => { scene.store_mut().remove(old.id, P_TRIM); }
+                        crate::live::Property::Squash => { scene.store_mut().remove(old.id, P_SQUASH); }
                         crate::live::Property::IconProgress => { scene.store_mut().remove(old.id, P_ICON_PROGRESS); }
                         crate::live::Property::WidthFrac => { scene.store_mut().remove(old.id, P_W_FRAC); }
                         crate::live::Property::HeightFrac => { scene.store_mut().remove(old.id, P_H_FRAC); }

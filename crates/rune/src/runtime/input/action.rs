@@ -26,6 +26,8 @@ pub(in crate::runtime) enum Action {
     /// `El::on_selection_change`.
     SelectionChange(String, crate::SelectionChange),
     AtBottom(String, bool),
+    /// `El::on_scroll_rest`: the viewport and where it came to rest.
+    ScrollRest(String, f32),
     GrowthSettled(String),
     FarFromBottom(String, bool),
     VisibleRows(String, std::ops::Range<usize>),
@@ -305,6 +307,10 @@ impl RuntimeCore {
             }
             Action::AtBottom(path, at) => {
                 let Some(f) = self.node(&path).and_then(|n| n.handlers.on_at_bottom.clone()) else { return false };
+                f(app.states(), at)
+            }
+            Action::ScrollRest(path, at) => {
+                let Some(f) = self.node(&path).and_then(|n| n.handlers.on_scroll_rest.clone()) else { return false };
                 f(app.states(), at)
             }
             Action::GrowthSettled(path) => {

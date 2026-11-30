@@ -388,9 +388,12 @@ impl FrameState {
                 self.wake_deadlines.remove(index);
             }
         }
-        self.pending.poll_wakes.clear();
-        one.poll_wakes.extend(one.wakes.iter().copied().filter(|d| !d.is_zero()));
-        one.wakes.retain(|d| d.is_zero());
+        if let Some(cold) = self.pending.cold.as_deref_mut() { cold.poll_wakes.clear(); }
+        if one.wakes.iter().any(|d| !d.is_zero()) {
+            let later: Vec<_> = one.wakes.iter().copied().filter(|d| !d.is_zero()).collect();
+            one.cold_mut().poll_wakes.extend(later);
+            one.wakes.retain(|d| d.is_zero());
+        }
     }
 
     /// Schedules the later wakes a poll asked for from `now`, keeping note of them
@@ -428,7 +431,7 @@ impl FrameState {
         for delay in self.pending.wakes.drain(..) {
             insert_unkeyed_wake(&mut self.wake_deadlines, now + delay.as_secs_f64());
         }
-        let poll = std::mem::take(&mut self.pending.poll_wakes);
+        let poll = self.pending.cold.as_deref_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default();
         self.schedule_poll_wakes_from(now, poll);
         if let Some(cold) = self.pending.cold.as_deref_mut() {
             for wake in cold.keyed_wakes.drain(..) {
