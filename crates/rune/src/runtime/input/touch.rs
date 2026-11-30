@@ -547,7 +547,7 @@ impl RuntimeCore {
             SlopResolution {
                 press_drags: self.press_drags(),
                 drag_axis: self.press_drag_axis(),
-                across: horizontal_bias.then(|| self.scroll_at_axis(origin.0, origin.1, true)).flatten(),
+                across: horizontal_bias.then(|| self.touch_scroll_at_axis(origin.0, origin.1, true)).flatten(),
             }
         });
         let effects = step_touch(&mut self.pointer.touch.state, TouchInput::Move { id, pos: (x, y), time, slop });
