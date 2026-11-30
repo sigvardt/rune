@@ -530,7 +530,7 @@ impl RuntimeCore {
         };
         let hold_effects = step_hold(&mut self.pointer.touch.hold_seq, &mut self.pointer.touch.hold, hold_event);
         let _ = self.apply_hold_effects(hold_effects);
-        let finger = Finger { id, origin: (x, y), pos: (x, y), last: 0.0, at: time, velocity: 0.0, mode };
+        let finger = Finger { id, origin: (x, y), pos: (x, y), last: 0.0, at: time, velocity: 0.0, segment: None, mode };
         let effects = step_touch(&mut self.pointer.touch.state, TouchInput::StartSingle(finger));
         self.apply_touch_effects(app, effects);
     }
@@ -715,3 +715,11 @@ mod controls_tests;
 #[cfg(test)]
 #[path = "touch_drag_axis_tests.rs"]
 mod drag_axis_tests;
+
+#[cfg(test)]
+impl<S: 'static> Runtime<S> {
+    /// The speed the held finger would throw with, for the release-speed tests.
+    fn throw_velocity(&self) -> f32 {
+        self.pointer.touch.single().map(|f| f.velocity).unwrap_or(0.0)
+    }
+}
