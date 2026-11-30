@@ -743,3 +743,11 @@ mod drag_axis_tests;
 #[cfg(test)]
 #[path = "touch_modality_tests.rs"]
 mod modality_tests;
+
+#[cfg(test)]
+impl<S: 'static> Runtime<S> {
+    /// The speed the held finger would throw with, for the release-speed tests.
+    fn throw_velocity(&self) -> f32 {
+        self.pointer.touch.single().map(|f| f.velocity).unwrap_or(0.0)
+    }
+}
