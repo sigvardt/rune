@@ -236,6 +236,12 @@ impl Touch {
         self.hold.deadline()
     }
 
+    /// The finger is panning viewport `id`: a press that landed outside it (plain words over a
+    /// row beneath) is cancelled with the pan, the same as a press inside it.
+    pub(in crate::runtime) fn panning(&self, id: NodeId) -> bool {
+        self.state.single().is_some_and(|f| matches!(f.mode, Mode::Pan { scroll, .. } if scroll == id))
+    }
+
     #[inline]
     pub(super) fn state_mut(&mut self) -> &mut TouchState {
         &mut self.state
@@ -430,6 +436,7 @@ impl RuntimeCore {
                     let _ = self.touch_scroll_pan(origin.0, origin.1, horizontal, vertical);
                 }
                 TouchEffect::PanMove { scroll, along } => self.touch_scroll_move(scroll, along),
+                TouchEffect::DropPressSelection => self.drop_press_selection(),
                 TouchEffect::EndScroll { scroll, velocity } => self.touch_scroll_end(scroll, velocity),
                 TouchEffect::BeginTouchSelectionDrag { origin: (x, y) } => self.begin_touch_selection_drag(x, y),
                 TouchEffect::CommitTap((x, y)) => self.commit_touch_tap(app, x, y),
@@ -530,7 +537,7 @@ impl RuntimeCore {
         };
         let hold_effects = step_hold(&mut self.pointer.touch.hold_seq, &mut self.pointer.touch.hold, hold_event);
         let _ = self.apply_hold_effects(hold_effects);
-        let finger = Finger { id, origin: (x, y), pos: (x, y), last: 0.0, at: time, velocity: 0.0, segment: None, mode };
+        let finger = Finger { id, origin: (x, y), pos: (x, y), last: 0.0, at: time, velocity: 0.0, segment: None, mode, slop: 0.0 };
         let effects = step_touch(&mut self.pointer.touch.state, TouchInput::StartSingle(finger));
         self.apply_touch_effects(app, effects);
     }
@@ -630,11 +637,10 @@ impl RuntimeCore {
             }
             return;
         }
-        if !target.is_some_and(|t| self.press_keeps_selection(t))
-            && (self.selectable_at(x, y).is_some() || self.marker_anchor_at(x, y).is_some())
-        {
-            self.press_selection(target, x, y);
-        }
+        // hq: on touch a drag over text with nothing to scroll marks nothing, as UIKit's text
+        // does (a long press selects); what the press began is dropped.
+        let _ = target;
+        self.drop_press_selection();
     }
 
     /// Finger lifted within `TOUCH_SLOP` as a tap: commit the focus, blur and selection changes

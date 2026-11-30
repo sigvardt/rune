@@ -17,6 +17,9 @@ pub(crate) struct TraceCalls {
 /// any of them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct TxCold {
+    /// The later `wakes` a `poll` asked for, set apart (`Runtime::take_poll_wake`): the next poll
+    /// replaces them.
+    pub(crate) poll_wakes: Vec<std::time::Duration>,
     /// Rows to reveal or centre (`Tx::scroll_into_view` and `Tx::scroll_center`).
     pub(crate) scroll_to: Vec<crate::runtime::ScrollReveal>,
     /// Scroll viewports to send to their bottom: (key, animated).
@@ -164,6 +167,7 @@ impl TxCold {
     /// override (`drop_op_set`, `drop_desc_set`) belongs to the handler that set it and isn't
     /// folded.
     pub(crate) fn merge(&mut self, one: TxCold) {
+        self.poll_wakes.extend(one.poll_wakes);
         self.scroll_to.extend(one.scroll_to);
         self.scroll_bottom.extend(one.scroll_bottom);
         self.scroll_pages.extend(one.scroll_pages);

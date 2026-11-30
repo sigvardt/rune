@@ -459,7 +459,7 @@ impl RuntimeCore {
             self.latch_requests(app, &mut tx);
         }
         self.release_files();
-        let (wakes, poll) = (std::mem::take(&mut tx.wakes), std::mem::take(&mut tx.poll_wakes));
+        let (wakes, poll) = (std::mem::take(&mut tx.wakes), tx.cold.as_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default());
         self.frame.schedule_tx_wakes_from(self.clock, wakes, poll);
         self.motion.capture_flights(&self.tree.nodes, &mut self.paint, &mut self.text, self.env.scale, self.viewport, self.t, &mut tx);
         if self.edit.caret_watch && self.caret_moved(None) { self.commit.dirty = true; }

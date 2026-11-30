@@ -57,6 +57,7 @@ pub(in crate::runtime) fn prop_name(id: u16) -> &'static str {
         95 => "trim",
         96 => "press-offset-x",
         97 => "press-offset-y",
+        99 => "squash",
         _ => "custom",
     }
 }
@@ -70,6 +71,8 @@ pub(in crate::runtime) const P_GROUP_REST: Prop<f32> = Prop::custom(94, PropClas
 /// How lit (0 to 1) the group styles of an element with curves of its own are
 /// (`El::group_motion`): its own track, in place of its hover group's `P_HOVER`.
 pub(in crate::runtime) const P_GROUP_LIT: Prop<f32> = Prop::custom(98, PropClass::Opacity);
+/// `El::live_squash`'s presented height factor of a text's glyphs.
+pub(in crate::runtime) const P_SQUASH: Prop<f32> = Prop::custom(99, PropClass::Other);
 /// `El::live_trim`'s presented span of a shape's strokes, start and end as 0…1 fractions.
 pub(in crate::runtime) const P_TRIM: Prop<rune_motion::Vec2> = Prop::custom(95, PropClass::Other);
 /// The first four shadows' geometry: x, y, blur and spread in a rect's lanes.

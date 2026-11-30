@@ -662,15 +662,17 @@ impl PointerState {
         self.touch.clear_edge_state();
     }
 
-    /// Scrolling viewport `id` under a held press inside it cancels the press, as a UIScrollView
-    /// cancels its content's touches: the row lets go and the release doesn't press. A drag
-    /// keeps its capture.
+    /// Scrolling viewport `id` under a held press cancels the press, as a UIScrollView cancels
+    /// its content's touches: the row lets go and the release doesn't press. A pan of the
+    /// viewport cancels it too, including a press that landed on a row beneath the viewport's
+    /// plain words, outside it: a pan releases where it began, so the pointer is back on that
+    /// row. A drag keeps its capture.
     pub(in crate::runtime) fn scroll_cancels_press(&mut self, tree: &TreeState, id: NodeId) {
         let Some(path) = self.press.path() else { return };
         let Some(i) = tree.find_path(path, |_| true) else { return };
         let nodes = &tree.nodes;
         let inside = std::iter::successors(nodes[i].parent, |&p| nodes[p].parent).any(|p| nodes[p].id == id);
-        if inside && nodes[i].handlers.on_drag.is_none() {
+        if (inside || self.touch.panning(id)) && nodes[i].handlers.on_drag.is_none() {
             if let Some(held) = self.press.held_mut() {
                 held.hit = held.hit.step(HitEvent::Cancel);
             }

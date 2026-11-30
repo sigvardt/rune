@@ -261,9 +261,12 @@ impl FrameState {
                 self.wake_deadlines.remove(index);
             }
         }
-        self.pending.poll_wakes.clear();
-        one.poll_wakes.extend(one.wakes.iter().copied().filter(|d| !d.is_zero()));
-        one.wakes.retain(|d| d.is_zero());
+        if let Some(cold) = self.pending.cold.as_mut() { cold.poll_wakes.clear(); }
+        if one.wakes.iter().any(|d| !d.is_zero()) {
+            let later: Vec<_> = one.wakes.iter().copied().filter(|d| !d.is_zero()).collect();
+            one.cold_mut().poll_wakes.extend(later);
+            one.wakes.retain(|d| d.is_zero());
+        }
     }
 
     /// Schedules a transaction's wakes from `now`, keeping note of the poll's (`take_poll_wake`).
@@ -423,7 +426,7 @@ impl RuntimeCore {
         }
         let stale = self.poll_alone(app);
         let wakes = std::mem::take(&mut self.frame.pending.wakes);
-        let poll = std::mem::take(&mut self.frame.pending.poll_wakes);
+        let poll = self.frame.pending.cold.as_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default();
         self.frame.schedule_tx_wakes_from(self.clock, wakes, poll);
         stale
     }
@@ -454,7 +457,7 @@ impl RuntimeCore {
         if let Some(clock) = self.wall_clock() { self.clock = clock; }
         // An `update`'s `wake_after` counts from now; no frame may come to schedule it.
         let wakes = std::mem::take(&mut self.frame.pending.wakes);
-        let poll = std::mem::take(&mut self.frame.pending.poll_wakes);
+        let poll = self.frame.pending.cold.as_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default();
         self.frame.schedule_tx_wakes_from(self.clock, wakes, poll);
         // Due timers are spent with or without a poll, as a frame spends them; one left due
         // would wake the host again every frame interval.
@@ -513,7 +516,7 @@ impl RuntimeCore {
             self.frame.timer_wake = self.frame.timer_wake.step(TimerWakeEvent::Asked { at: self.clock }).0;
         } else {
             let wakes = std::mem::take(&mut self.frame.pending.wakes);
-            let poll = std::mem::take(&mut self.frame.pending.poll_wakes);
+            let poll = self.frame.pending.cold.as_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default();
             self.frame.schedule_tx_wakes_from(self.clock, wakes, poll);
         }
     }
@@ -525,7 +528,7 @@ impl RuntimeCore {
         self.frame.timer_wake = next;
         let Some(polled) = polled else { return };
         let wakes = std::mem::take(&mut self.frame.pending.wakes);
-        let poll = std::mem::take(&mut self.frame.pending.poll_wakes);
+        let poll = self.frame.pending.cold.as_mut().map(|c| std::mem::take(&mut c.poll_wakes)).unwrap_or_default();
         self.frame.schedule_tx_wakes_from(polled, wakes, poll);
     }
 
