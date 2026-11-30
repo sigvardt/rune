@@ -567,7 +567,7 @@ impl RuntimeCore {
     fn touch_move(&mut self, app: &dyn ViewDriver, id: u64, x: f32, y: f32, time: f64) {
         let slop = self.pointer.touch.state.single_slop_query(id, (x, y)).map(|(origin, horizontal_bias, scroll)| {
             let press_drags = self.press_drags();
-            let across = horizontal_bias.then(|| self.scroll_at_axis(origin.0, origin.1, true)).flatten();
+            let across = horizontal_bias.then(|| self.touch_scroll_at_axis(origin.0, origin.1, true)).flatten();
             let same_axis_scroll = if horizontal_bias { across } else { scroll };
             SlopResolution {
                 press_drags,

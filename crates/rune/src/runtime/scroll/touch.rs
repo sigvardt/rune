@@ -236,8 +236,8 @@ impl RuntimeCore {
     /// settling from an earlier touch (momentum or its edge return) holds where the finger
     /// caught it instead.
     pub(in crate::runtime) fn touch_scroll_start(&mut self, x: f32, y: f32) -> Option<NodeId> {
-        let across = self.scroll_at_axis(x, y, true).and_then(|id| self.scroll.scrolls.get(&id).map(|st| (id, st.x.offset)));
-        let vertical = self.scroll_at(x, y);
+        let across = self.touch_scroll_at_axis(x, y, true).and_then(|id| self.scroll.scrolls.get(&id).map(|st| (id, st.x.offset)));
+        let vertical = self.touch_scroll_at_axis(x, y, false);
         if let Some(id) = vertical && let Some(st) = self.scroll.scrolls.get_mut(&id) {
             st.fold_slack();
         }
@@ -251,7 +251,7 @@ impl RuntimeCore {
     /// with the vertical one. Returns the viewport and whether it moves horizontally.
     pub(in crate::runtime) fn touch_scroll_pan(&mut self, x: f32, y: f32, horizontal: bool, vertical: Option<NodeId>) -> (Option<NodeId>, bool) {
         let across = horizontal
-            .then(|| self.scroll_at_axis(x, y, true))
+            .then(|| self.touch_scroll_at_axis(x, y, true))
             .flatten()
             .and_then(|id| self.scroll.scrolls.get(&id).map(|st| (id, st.x.offset)));
         let held = vertical.and_then(|id| self.scroll.scrolls.get(&id).map(|st| (id, st.offset)));
