@@ -459,10 +459,11 @@ fn anchor_shift_during_active_touch_overscroll_keeps_origin_and_rubber_band_alig
     //    so holding finger steady does not snap back by 40 pt.
     rt.update(|_, tx| tx.scroll_to_instant("list", 0.0, 200.0));
     rt.frame(1.0 / 60.0);
+    // hq: a pan moves from where it crossed the slop, so 40 points less the 8 of the slop.
     rt.touch(3, TouchPhase::Started, 150.0, 200.0, 2.0);
-    rt.touch(3, TouchPhase::Moved, 150.0, 160.0, 2.016); // offset = 240.0
+    rt.touch(3, TouchPhase::Moved, 150.0, 160.0, 2.016); // offset = 232.0
     rt.frame(1.0 / 60.0);
-    assert!((rt.scroll.scrolls[&list].offset - 240.0).abs() < 1e-3);
+    assert!((rt.scroll.scrolls[&list].offset - 232.0).abs() < 1e-3);
 
     rt.update(|s, tx| {
         s.rows.insert(0, ("prepended_mid".to_owned(), 40.0));
@@ -470,11 +471,11 @@ fn anchor_shift_during_active_touch_overscroll_keeps_origin_and_rubber_band_alig
         tx.instant();
     });
     rt.frame(1.0 / 60.0);
-    assert!((rt.scroll.scrolls[&list].offset - 280.0).abs() < 1e-3);
+    assert!((rt.scroll.scrolls[&list].offset - 272.0).abs() < 1e-3);
     rt.touch(3, TouchPhase::Moved, 150.0, 160.0, 2.032);
     assert!(
-        (rt.scroll.scrolls[&list].offset - 280.0).abs() < 1e-3,
-        "in-bounds touch move after prepend must keep 280.0 instead of snapping back to 240.0, got {}",
+        (rt.scroll.scrolls[&list].offset - 272.0).abs() < 1e-3,
+        "in-bounds touch move after prepend must keep 272.0 instead of snapping back to 232.0, got {}",
         rt.scroll.scrolls[&list].offset
     );
 }

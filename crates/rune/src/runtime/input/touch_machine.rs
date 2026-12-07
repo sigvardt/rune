@@ -33,6 +33,10 @@ pub(super) const FLING_HOLD: f64 = 0.1;
 /// to 369 under it on a finger slowing as it lifts. The lift's own event is left out, as UIKit
 /// leaves it out.
 pub(super) const FLING_NEWEST: f32 = 0.2;
+/// The shortest move (seconds) that counts as a move of its own in the release speed: a touch
+/// screen's events closer together than this (a lift-off jitter half a millisecond after the
+/// last move) join the next one, so one jittered sample never throws at its own speed.
+pub(super) const FLING_MIN_SEGMENT: f64 = 0.004;
 
 /// One active finger on a touchscreen: its platform id and latest window-point position.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -109,6 +113,8 @@ pub(super) struct Finger {
     pub(super) velocity: f32,
     /// The newest move's own speed, which the next move weighs against its own.
     pub(super) segment: Option<f32>,
+    /// Where (time, travel along the pan's axis) the move being measured began.
+    pub(super) seg_from: (f64, f32),
     pub(super) mode: Mode,
     /// The travel along the pan's axis that crossing the slop took, which the viewport never
     /// follows: it moves from where the pan began, as UIScrollView's and Android's do, rather
@@ -350,7 +356,7 @@ pub(super) fn step_touch(state: &mut TouchState, input: TouchInput) -> Effects<T
     match (*state, input) {
         (TouchState::Idle, TouchInput::StartSingle { id, pos, time, mode }) => {
             let vel = crate::runtime::scroll_trackpad::VelocityTrack::new(time, 0.0);
-            *state = TouchState::Single(Finger { id, origin: pos, pos, at: time, vel, velocity: 0.0, segment: None, mode, slop: 0.0 });
+            *state = TouchState::Single(Finger { id, origin: pos, pos, at: time, vel, velocity: 0.0, segment: None, seg_from: (time, 0.0), mode, slop: 0.0 });
             Effects::none()
         }
         (TouchState::Single(f), TouchInput::SecondDown { id, pos, targets })
@@ -504,12 +510,15 @@ fn step_single_move(
     if horizontal != was_horizontal {
         f.vel = crate::runtime::scroll_trackpad::VelocityTrack::new(prev_at, prev_along);
         f.segment = None;
+        f.seg_from = (prev_at, prev_along);
     }
     f.vel.record(time, along - prev_along, along);
-    if time > prev_at {
-        let segment = (along - prev_along) / (time - prev_at) as f32;
+    let (from_t, from_along) = f.seg_from;
+    if time - from_t >= FLING_MIN_SEGMENT {
+        let segment = (along - from_along) / (time - from_t) as f32;
         f.velocity = f.segment.map_or(segment, |before| FLING_NEWEST * segment + (1.0 - FLING_NEWEST) * before);
         f.segment = Some(segment);
+        f.seg_from = (time, along);
     }
     if time >= f.at {
         f.at = time;
