@@ -663,11 +663,10 @@ impl RuntimeCore {
             }
             return;
         }
-        if !target.is_some_and(|t| self.press_keeps_selection(t))
-            && (self.selectable_at(x, y).is_some() || self.marker_anchor_at(x, y).is_some())
-        {
-            self.press_selection(target, x, y);
-        }
+        // hq: on touch a drag over text with nothing to scroll marks nothing, as UIKit's text
+        // does (a long press selects); what the press began is dropped.
+        let _ = target;
+        self.drop_press_selection();
     }
 
     /// Finger lifted within `TOUCH_SLOP` as a tap: commit the focus, blur and selection changes
