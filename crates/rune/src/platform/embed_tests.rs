@@ -748,7 +748,6 @@ crate::testing::register_main_thread_tests! {
     layer_host_frame_emits_balanced_runtime_before_acquire_stages => layer_host_frame_emits_balanced_runtime_before_acquire_stages_on_main,
     layer_host_prestep_backdrop_blur_and_srgb_blend_switch_present_cleanly => layer_host_prestep_backdrop_blur_and_srgb_blend_switch_present_cleanly_on_main,
 }
-}
 
 #[test]
 fn layer_host_takes_no_drawable_for_an_unchanged_frame() { crate::testing::on_main(); }
