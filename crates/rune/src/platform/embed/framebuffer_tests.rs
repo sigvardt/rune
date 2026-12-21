@@ -98,9 +98,13 @@ fn layer_host_preserves_framebuffer_only_and_upgrades_lazily_for_backdrop_blur_o
     // Turning backdrop_blur off holds COPY_SRC through cooldown, then restores framebufferOnly = YES.
     host.runtime_mut().update(|blur, _| *blur = false);
     for _ in 0..crate::window::COPY_SRC_IDLE_FRAMES {
+        // The embedded host skips identical presents. Request a redraw so this loop exercises
+        // the cooldown's surface usage on every frame.
+        host.redraw();
         assert!(draw_frame(&mut host).drew);
         assert!(!framebuffer_only(), "cooldown prevents immediate drawable pool thrash");
     }
+    host.redraw();
     assert!(draw_frame(&mut host).drew);
     assert_eq!(
         host.core.surface.as_ref().expect("attached").config.usage,
