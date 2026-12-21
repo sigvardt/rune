@@ -542,6 +542,11 @@ fn run_headless_pool_dyn(
         // Explicit snapshots/tree checkpoints are obligations even if motion already stopped.
         let checkpoints_done = (args.at.is_none() && args.at_mark.is_none() || k >= snap_frame)
             && tree_frames.iter().all(|&(f, _)| k >= f);
+        // Headless frames advance virtual time without display pacing.  Give worker-backed app
+        // state a small real-time scheduling window before the next virtual frame.  This keeps
+        // uncaptured-frame raster skipping from changing whether background reads get a turn.
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::sleep(std::time::Duration::from_millis(1));
         #[cfg(not(target_arch = "wasm32"))]
         if k == 0 {
             super::signal_process_headless_ready();
